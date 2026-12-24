@@ -1,3 +1,4 @@
+import { cellPlantCount } from "@/lib/bedGeometry";
 import type { StateCreator } from "zustand";
 import type { Garden, Bed, CellPlanting } from "@/types/garden";
 
@@ -88,7 +89,7 @@ export const createGardenSlice: StateCreator<GardenSlice> = (set) => ({
                       ...b,
                       cells: [
                         ...b.cells.filter((c) => !(c.cellX === cell.cellX && c.cellY === cell.cellY)),
-                        cell,
+                        b.squareSizeCm === undefined ? cell : { ...cell, plantCount: cellPlantCount(cell) },
                       ],
                     }
                   : b

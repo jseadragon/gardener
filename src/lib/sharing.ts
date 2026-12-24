@@ -1,4 +1,5 @@
-import type { Garden } from "@/types/garden";
+import { cellPlantCount, MAX_SQUARE_GRID_CELLS, validSquareSizeCm } from "@/lib/bedGeometry";
+import type { Bed, CellPlanting, Garden } from "@/types/garden";
 
 interface SharedGardenTemplate {
   v: 1;
@@ -8,7 +9,9 @@ interface SharedGardenTemplate {
     w: number;
     h: number;
     env: string;
-    cells: Array<[number, number, string]>; // [x, y, plantId]
+    squareSizeCm?: number;
+    paths?: string[];
+    cells: Array<[number, number, string, number?, string?]>; // [x, y, plantId, count, variety]
   }>;
 }
 
@@ -21,7 +24,16 @@ function gardenToTemplate(garden: Garden): SharedGardenTemplate {
       w: b.width,
       h: b.height,
       env: b.environmentType ?? "outdoor_bed",
-      cells: b.cells.map((c) => [c.cellX, c.cellY, c.plantId]),
+      squareSizeCm: b.squareSizeCm,
+      paths: b.squareSizeCm === undefined ? undefined : b.paths,
+      cells: b.cells.map((c) => {
+        const cell: SharedGardenTemplate["beds"][number]["cells"][number] = [c.cellX, c.cellY, c.plantId];
+        if (b.squareSizeCm !== undefined) {
+          cell[3] = cellPlantCount(c);
+          if (c.variety) cell[4] = c.variety;
+        }
+        return cell;
+      }),
     })),
   };
 }
@@ -40,6 +52,10 @@ export function decodeGardenFromUrl(encoded: string): SharedGardenTemplate | nul
     if (template.v !== 1 || !template.name || !Array.isArray(template.beds)) {
       return null;
     }
+    if (template.beds.some((bed) => bed.squareSizeCm !== undefined && (
+      !validSquareSizeCm(bed.squareSizeCm) || !Number.isSafeInteger(bed.w) || !Number.isSafeInteger(bed.h) ||
+      bed.w < 1 || bed.h < 1 || bed.w * bed.h > MAX_SQUARE_GRID_CELLS
+    ))) return null;
     return template;
   } catch {
     return null;
@@ -55,8 +71,8 @@ export function generateShareUrl(garden: Garden): string {
 export function importTemplateToStore(
   template: SharedGardenTemplate,
   addGarden: (name: string) => string,
-  addBed: (gardenId: string, bed: { name: string; x: number; y: number; width: number; height: number; environmentType: string }) => void,
-  setCell: (gardenId: string, bedId: string, cell: { cellX: number; cellY: number; plantId: string }) => void,
+  addBed: (gardenId: string, bed: Omit<Bed, "id" | "cells">) => void,
+  setCell: (gardenId: string, bedId: string, cell: CellPlanting) => void,
   getState: () => { gardens: Garden[] },
 ) {
   const gardenId = addGarden(`${template.name} (imported)`);
@@ -68,13 +84,16 @@ export function importTemplateToStore(
       y: i,
       width: bed.w,
       height: bed.h,
-      environmentType: bed.env as Garden["beds"][0]["environmentType"],
+      environmentType: bed.env as Bed["environmentType"],
+      squareSizeCm: bed.squareSizeCm,
+      paths: bed.paths,
     });
     const currentGarden = getState().gardens.find((g) => g.id === gardenId);
     const newBed = currentGarden?.beds[currentGarden.beds.length - 1];
     if (newBed) {
-      for (const [x, y, plantId] of bed.cells) {
-        setCell(gardenId, newBed.id, { cellX: x, cellY: y, plantId });
+      for (const [x, y, plantId, count, variety] of bed.cells) {
+        const cell = { cellX: x, cellY: y, plantId };
+        setCell(gardenId, newBed.id, bed.squareSizeCm === undefined ? cell : { ...cell, plantCount: cellPlantCount({ plantCount: count }), variety });
       }
     }
   }

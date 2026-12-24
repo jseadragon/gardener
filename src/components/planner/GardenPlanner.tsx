@@ -1,3 +1,4 @@
+import { bedPlantCount } from "@/lib/bedGeometry";
 import { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -441,7 +442,7 @@ export function GardenPlanner() {
   const handleAutoFill = (strategy: PlantingStrategy, direction: PlantingDirection) => {
     const bed = autoFillBedId ? findBed(autoFillBedId) : undefined;
     setAutoFillBedId(null);
-    if (!bed || !activeGardenId) return;
+    if (!bed || !activeGardenId || bed.squareSizeCm !== undefined) return;
     const gid = activeGardenId;
     const taken = new Set([...bed.cells.map((c) => `${c.cellX}-${c.cellY}`), ...(bed.paths ?? [])]);
     const cells = recommendBedPlanting(bed, plants, { gridCellSizeCm, lastFrostDate, strategy, direction })
@@ -530,6 +531,7 @@ export function GardenPlanner() {
             store.addBed(id, {
               name: bed.name, x: bed.x, y: bed.y, width: bed.width, height: bed.height,
               environmentType: bed.environmentType ?? "outdoor_bed", paths: bed.paths,
+              squareSizeCm: bed.squareSizeCm,
               greenhouseConfig: bed.greenhouseConfig, containerConfig: bed.containerConfig,
               raisedBedConfig: bed.raisedBedConfig, coldFrameConfig: bed.coldFrameConfig,
             });
@@ -560,7 +562,7 @@ export function GardenPlanner() {
     () => seasonArchives.filter((a) => a.gardenId === activeGardenId).sort((a, b) => b.season.localeCompare(a.season)),
     [seasonArchives, activeGardenId],
   );
-  const totalPlants = activeGarden?.beds.reduce((s, b) => s + b.cells.length, 0) ?? 0;
+  const totalPlants = activeGarden?.beds.reduce((s, b) => s + bedPlantCount(b), 0) ?? 0;
   const inspectedCell = openBed && inspectKey ? openBed.cells.find((c) => `${c.cellX}-${c.cellY}` === inspectKey) : undefined;
   const inspectedPlant = inspectedCell ? plantMap.get(inspectedCell.plantId) : undefined;
   const editingBed = bedDialog.open && bedDialog.bedId ? findBed(bedDialog.bedId) : undefined;
@@ -844,7 +846,7 @@ export function GardenPlanner() {
                     key={`${a.gardenId}-${a.season}`}
                     leading={<Archive size={18} aria-hidden="true" className="text-gray-500" />}
                     title={t("season.current", { year: a.season })}
-                    meta={[t("season.beds", { count: a.beds.length }), t("season.plants", { count: a.beds.reduce((s, b) => s + b.cells.length, 0) })]}
+                    meta={[t("season.beds", { count: a.beds.length }), t("season.plants", { count: a.beds.reduce((s, b) => s + bedPlantCount(b), 0) })]}
                     trailing={<time dateTime={a.archivedAt} className="text-xs font-normal text-gray-500 dark:text-gray-400">{formatDate(a.archivedAt, "short")}</time>}
                   />
                 ))}

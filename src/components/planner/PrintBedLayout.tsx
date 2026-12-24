@@ -1,3 +1,4 @@
+import { bedCellSizeCm, cellPlantCount } from "@/lib/bedGeometry";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Printer, X } from "lucide-react";
@@ -79,8 +80,9 @@ export function PrintBedLayout({ garden, plants, gridCellSizeCm, getPlantName }:
         {/* Beds */}
         <div className="space-y-8">
           {garden.beds.map((bed) => {
-            const widthCm = bed.width * gridCellSizeCm;
-            const heightCm = bed.height * gridCellSizeCm;
+            const edgeCm = bedCellSizeCm(bed, gridCellSizeCm);
+            const widthCm = bed.width * edgeCm;
+            const heightCm = bed.height * edgeCm;
             const pathSet = new Set(bed.paths ?? []);
 
             // Collect unique plants in this bed
@@ -88,10 +90,7 @@ export function PrintBedLayout({ garden, plants, gridCellSizeCm, getPlantName }:
             for (const cell of bed.cells) bedPlantIds.add(cell.plantId);
 
             // Build cell lookup
-            const cellMap = new Map<string, string>();
-            for (const cell of bed.cells) {
-              cellMap.set(`${cell.cellX}-${cell.cellY}`, cell.plantId);
-            }
+            const cellMap = new Map(bed.cells.map((cell) => [`${cell.cellX}-${cell.cellY}`, cell]));
 
             return (
               <div key={bed.id} className="break-inside-avoid">
@@ -112,8 +111,8 @@ export function PrintBedLayout({ garden, plants, gridCellSizeCm, getPlantName }:
                       {Array.from({ length: bed.width }, (_, x) => {
                         const key = `${x}-${y}`;
                         const isPath = pathSet.has(key);
-                        const plantId = cellMap.get(key);
-                        const plant = plantId ? plantMap.get(plantId) : undefined;
+                        const cell = cellMap.get(key);
+                        const plant = cell ? plantMap.get(cell.plantId) : undefined;
 
                         return (
                           <div
@@ -130,7 +129,10 @@ export function PrintBedLayout({ garden, plants, gridCellSizeCm, getPlantName }:
                             {isPath ? (
                               <span className="text-[11px] text-gray-500" aria-label={t("planner.path")}>{"///"}</span>
                             ) : plant ? (
-                              <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
+                              <>
+                                <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
+                                {cell && bed.squareSizeCm !== undefined && <span className="text-xs">×{cellPlantCount(cell)}</span>}
+                              </>
                             ) : null}
                           </div>
                         );

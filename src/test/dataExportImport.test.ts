@@ -58,6 +58,24 @@ describe("Data export", () => {
     expect(data.data.settings).toBeTruthy();
   });
 
+  it("keeps square geometry and counts when restoring a backup", () => {
+    const { addGarden, addBed, setCell, deleteGarden } = useStore.getState();
+    const gardenId = addGarden("Square garden");
+    addBed(gardenId, { name: "Carrots", x: 0, y: 0, width: 4, height: 8, squareSizeCm: 30.48, environmentType: "outdoor_bed" });
+    const bed = useStore.getState().gardens.find((g) => g.id === gardenId)!.beds[0];
+    setCell(gardenId, bed.id, { cellX: 0, cellY: 0, plantId: "carrot", plantCount: 9 });
+    const backup = JSON.parse(JSON.stringify(buildExportData())) as GardenerExport;
+    deleteGarden(gardenId);
+    importAllData(backup, "overwrite");
+    expect(useStore.getState().gardens.find((g) => g.id === gardenId)?.beds[0]).toMatchObject({
+      squareSizeCm: 30.48,
+      width: 4,
+      height: 8,
+      cells: [{ cellX: 0, cellY: 0, plantId: "carrot", plantCount: 9 }],
+    });
+    deleteGarden(gardenId);
+  });
+
   it("should include all data sections", () => {
     const data = buildExportData();
     expect(data.data).toHaveProperty("gardens");

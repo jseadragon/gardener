@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useStore } from "@/store";
 import { usePlantMap } from "@/hooks/usePlants";
 import { usePlantName } from "@/hooks/usePlantName";
+import { bedCellSizeCm, bedPlantCount } from "@/lib/bedGeometry";
 import { useFormat } from "@/hooks/useFormat";
 import { taskGroup } from "@/lib/tasks";
 import type { FrostSummary } from "@/lib/weatherAlerts";
@@ -41,18 +42,19 @@ export interface PlacedBed {
 /**
  * Beds have no real positions yet (`bed.x/y` is only their order), so the map
  * packs them in shelf rows in their planner order: true proportions, one cell
- * size `u` for all beds, the largest that fits the width and `maxHeight`.
+ * scale `u` for the default grid, the largest that fits the width and `maxHeight`.
  * Each row is centred and the beds sit on a common baseline like a plan.
  */
-export function packBeds(beds: Bed[], width: number, maxHeight: number): { u: number; placed: PlacedBed[]; height: number } {
+export function packBeds(beds: Bed[], width: number, maxHeight: number, gridCellSizeCm = 30): { u: number; placed: PlacedBed[]; height: number } {
   let best: { u: number; placed: PlacedBed[]; height: number } = { u: 6, placed: [], height: 0 };
   for (let u = 30; u >= 6; u -= 1) {
     const rows: PlacedBed[][] = [[]];
     let x = 0;
     let fits = true;
     for (const bed of beds) {
-      const w = Math.max(1, bed.width) * u;
-      const h = Math.max(1, bed.height) * u;
+      const cellPixels = u * bedCellSizeCm(bed, gridCellSizeCm) / gridCellSizeCm;
+      const w = Math.max(1, bed.width) * cellPixels;
+      const h = Math.max(1, bed.height) * cellPixels;
       const slot = Math.max(w, MIN_SLOT);
       if (slot > width) { fits = false; break; }
       if (x > 0 && x + slot > width) { rows.push([]); x = 0; }
@@ -157,13 +159,12 @@ export const GardenMap = memo(function GardenMap({ garden, now, harvestReady, fr
     return map;
   }, [garden.beds, harvestReady, tasks, now, frostRisk]);
 
-  const { u, placed, height } = useMemo(
-    () => packBeds(garden.beds, Math.max(0, width - 32), narrow ? 340 : 250),
-    [garden.beds, width, narrow],
+  const gridCellSizeCm = useStore((s) => s.gridCellSizeCm);
+  const { placed, height } = useMemo(
+    () => packBeds(garden.beds, Math.max(0, width - 32), narrow ? 340 : 250, gridCellSizeCm),
+    [garden.beds, width, narrow, gridCellSizeCm],
   );
-  const icons = u >= 18;
-
-  const plantCount = garden.beds.reduce((s, b) => s + b.cells.length, 0);
+  const plantCount = garden.beds.reduce((s, b) => s + bedPlantCount(b), 0);
   const present = new Set<PinKind>();
   for (const s of status.values()) {
     if (s.harvest.length) present.add("harvest");
@@ -192,11 +193,13 @@ export const GardenMap = memo(function GardenMap({ garden, now, harvestReady, fr
         {width === 0 ? <div style={{ height: 180 }} aria-hidden="true" /> : (
           <ul aria-label={t("dashboard.mapLabel")} className="relative" style={{ height }}>
             {placed.map(({ bed, x, y, w, h, slot }) => {
+              const u = w / Math.max(1, bed.width);
+              const icons = u >= 18;
               const s = status.get(bed.id)!;
               const pins = PIN_ORDER.filter((k) => (k === "harvest" ? s.harvest.length > 0 : k === "task" ? s.tasks > 0 : s.frost.length > 0));
               const parts = [
                 bed.name,
-                t("dashboard.mapPlants", { count: bed.cells.length }),
+                t("dashboard.mapPlants", { count: bedPlantCount(bed) }),
                 s.harvest.length ? t("dashboard.mapRipe", { plants: [...new Set(s.harvest)].map(plantName).join(", ") }) : null,
                 s.tasks ? t("dashboard.mapTasks", { count: s.tasks }) : null,
                 s.frost.length ? t("dashboard.mapFrostPlants", { plants: s.frost.map(plantName).join(", ") }) : null,

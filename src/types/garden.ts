@@ -36,6 +36,7 @@ export interface CellPlanting {
   cellX: number;
   cellY: number;
   plantId: string;
+  plantCount?: number;
   variety?: string;
   plantedDate?: string;
   notes?: string;
@@ -48,6 +49,7 @@ export interface Bed {
   y: number;
   width: number;
   height: number;
+  squareSizeCm?: number;
   cells: CellPlanting[];
   paths?: string[]; // "x-y" keys for path cells
   environmentType: EnvironmentType;
