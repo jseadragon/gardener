@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { encodeGardenToUrl, decodeGardenFromUrl } from "@/lib/sharing";
+import { encodeGardenToUrl, decodeGardenFromUrl, importTemplateToStore } from "@/lib/sharing";
+import { useStore } from "@/store";
 import type { Garden } from "@/types/garden";
 
 const garden: Garden = {
@@ -47,6 +48,26 @@ describe("Garden sharing", () => {
     expect(decoded!.beds[0].h).toBe(3);
     expect(decoded!.beds[0].env).toBe("greenhouse");
     expect(decoded!.beds[0].cells).toHaveLength(3);
+  });
+
+  it("preserves square size, paths and plant counts through import", () => {
+    const bed = {
+      ...garden.beds[0],
+      squareSizeCm: 30.48,
+      paths: ["0-1"],
+      cells: [{ cellX: 0, cellY: 0, plantId: "carrot", variety: "Nantes", plantCount: 9 }],
+    };
+    const template = decodeGardenFromUrl(encodeGardenToUrl({ ...garden, beds: [bed] }));
+    expect(template).not.toBeNull();
+
+    const { addGarden, addBed, setCell, deleteGarden } = useStore.getState();
+    const id = importTemplateToStore(template!, addGarden, addBed, setCell, useStore.getState);
+    expect(useStore.getState().gardens.find((g) => g.id === id)?.beds[0]).toMatchObject({
+      squareSizeCm: 30.48,
+      paths: bed.paths,
+      cells: bed.cells,
+    });
+    deleteGarden(id);
   });
 
   it("should return null for invalid data", () => {

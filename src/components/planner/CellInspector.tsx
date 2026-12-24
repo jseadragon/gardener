@@ -1,3 +1,4 @@
+import { cellPlantCount } from "@/lib/bedGeometry";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -119,6 +120,23 @@ export const CellInspector = memo(function CellInspector({
         </button>
       ) : <>
       <div className="space-y-3">
+        {bed.squareSizeCm !== undefined && (
+          <Input
+            key={`${bed.id}-${cell.cellX}-${cell.cellY}-${cell.plantId}`}
+            label={t("planner.plantCount")}
+            type="number"
+            min={1}
+            max={Number.MAX_SAFE_INTEGER}
+            step={1}
+            inputMode="numeric"
+            defaultValue={cellPlantCount(cell)}
+            onChange={(e) => {
+              const count = e.currentTarget.valueAsNumber;
+              if (Number.isSafeInteger(count) && count > 0) onUpdate({ plantCount: count });
+            }}
+            onBlur={(e) => { e.currentTarget.value = String(cellPlantCount(cell)); }}
+          />
+        )}
         <Input
           label={t("planner.variety")}
           value={cell.variety ?? ""}

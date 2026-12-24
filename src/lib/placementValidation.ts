@@ -1,3 +1,4 @@
+import { bedCellSizeCm } from "@/lib/bedGeometry";
 import type { Plant } from "@/types/plant";
 import type { Bed, EnvironmentType } from "@/types/garden";
 
@@ -37,6 +38,8 @@ export function validatePlacement(
   let companionCount = 0;
   let antagonistCount = 0;
 
+  const edgeCm = bedCellSizeCm(bed, gridCellSizeCm);
+
   // Check all existing cells in the bed
   for (const cell of bed.cells) {
     const neighbor = plantMap.get(cell.plantId);
@@ -44,7 +47,7 @@ export function validatePlacement(
 
     const distX = Math.abs(cell.cellX - cellX);
     const distY = Math.abs(cell.cellY - cellY);
-    const distCm = Math.sqrt((distX * gridCellSizeCm) ** 2 + (distY * gridCellSizeCm) ** 2);
+    const distCm = Math.sqrt((distX * edgeCm) ** 2 + (distY * edgeCm) ** 2);
 
     // Antagonist check (within 3 cells ~90cm)
     if (distX <= 3 && distY <= 3) {

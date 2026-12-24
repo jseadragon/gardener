@@ -1,3 +1,4 @@
+import { cellPlantCount } from "@/lib/bedGeometry";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useDroppable } from "@dnd-kit/core";
@@ -53,6 +54,7 @@ interface CellProps {
   label: string;
   title: string;
   hasNotes: boolean;
+  count?: number;
   isPath: boolean;
   mode: GridMode;
   hint?: "good" | "bad";
@@ -64,7 +66,7 @@ interface CellProps {
 }
 
 const PlannerCell = memo(function PlannerCell({
-  bedId, x, y, plant, label, title, hasNotes, isPath, mode, hint, conflict, selected, cellSize, iconSize, onActivate,
+  bedId, x, y, plant, label, title, hasNotes, count, isPath, mode, hint, conflict, selected, cellSize, iconSize, onActivate,
 }: CellProps) {
   const { setNodeRef, isOver } = useDroppable({ id: `cell-${bedId}-${x}-${y}`, data: { bedId, x, y } });
   const empty = !plant && !isPath;
@@ -106,6 +108,11 @@ const PlannerCell = memo(function PlannerCell({
     >
       {isPath && <PathMark size={Math.round(iconSize * 0.95)} />}
       {plant && !isPath && <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={iconSize} />}
+      {count !== undefined && (
+        <span aria-hidden="true" className="absolute bottom-0 left-0 max-w-full truncate rounded bg-white/90 px-0.5 text-xs leading-none text-gray-800 dark:bg-gray-900 dark:text-gray-100">
+          ×{count}
+        </span>
+      )}
       {empty && mode === "place" && hint === "good" && <Check size={14} aria-hidden="true" className="text-positive" />}
       {empty && mode === "place" && hint === "bad" && <TriangleAlert size={13} aria-hidden="true" className="text-warning" />}
       {plant && conflict && (
@@ -197,15 +204,17 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
       const conflict = conflicts.get(key);
       const pos = t("planner.cellPosition", { row: y + 1, col: x + 1 });
       const name = plant ? getPlantName(plant.id) : "";
+      const count = cell && bed.squareSizeCm !== undefined ? cellPlantCount(cell) : undefined;
+      const countLabel = count === undefined ? "" : t("planner.plantsInSquare", { count });
       const label = isPath
         ? `${t("planner.path")}, ${pos}`
         : plant
-          ? [name, cell?.variety, pos, conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : ""].filter(Boolean).join(", ")
+          ? [name, cell?.variety, countLabel, pos, conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : ""].filter(Boolean).join(", ")
           : t("planner.emptyCell", { position: pos });
       const title = isPath
         ? t("planner.path")
         : plant
-          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : "", cell?.notes ?? ""].filter(Boolean).join("\n")
+          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), countLabel, conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : "", cell?.notes ?? ""].filter(Boolean).join("\n")
           : pos;
       cells.push(
         <PlannerCell
@@ -217,6 +226,7 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
           label={label}
           title={title}
           hasNotes={!!cell?.notes}
+          count={count}
           isPath={isPath}
           mode={mode}
           hint={hints?.get(key)}

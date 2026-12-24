@@ -1,3 +1,4 @@
+import { bedCellSizeCm, bedPlantCount } from "@/lib/bedGeometry";
 import { memo, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ArrowLeft, Copy, Eraser, Footprints, Pencil, Trash2, Wand2, ZoomIn, ZoomOut, Check, MousePointerClick, ShieldCheck, TriangleAlert } from "lucide-react";
@@ -83,7 +84,8 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const envType = bed.environmentType ?? "outdoor_bed";
   const frostWeeks = getFrostProtectionWeeks(bed);
   const sideBySide = bed.height > bed.width;
-  const size = formatDimensions(bed.width * gridCellSizeCm, bed.height * gridCellSizeCm);
+  const edgeCm = bedCellSizeCm(bed, gridCellSizeCm);
+  const size = formatDimensions(bed.width * edgeCm, bed.height * edgeCm);
 
   // Group conflict pairs by plant combination: "Tomate ↔ Gurke · 2 Stellen".
   const conflictGroups = useMemo(() => {
@@ -110,7 +112,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
           <h2 className="truncate text-lg font-semibold text-gray-900 dark:text-gray-100">{bed.name}</h2>
           {/* Wraps instead of truncating; each part stays whole ("1,2 × 2,4 m", "32 Pflanzen"). */}
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {[size, t(`planner.environmentTypes.${envType}`), bed.cells.length > 0 ? t("season.plants", { count: bed.cells.length }) : null]
+            {[size, t(`planner.environmentTypes.${envType}`), bed.cells.length > 0 ? t("season.plants", { count: bedPlantCount(bed) }) : null]
               .filter((part): part is string => !!part)
               .map((part) => part.replace(/ /g, " "))
               .join(" · ")}
@@ -131,7 +133,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
                 "separator" as const,
               ]),
               { label: t("planner.editBed"), icon: Pencil, onSelect: onEdit },
-              { label: t("planner.autoFill"), icon: Wand2, onSelect: onAutoFill },
+              ...(bed.squareSizeCm === undefined ? [{ label: t("planner.autoFill"), icon: Wand2, onSelect: onAutoFill }] : []),
               { label: mode === "path" ? t("planner.pathModeDone") : t("planner.pathMode"), icon: Footprints, onSelect: onPathMode },
               { label: t("common.duplicate"), icon: Copy, onSelect: onDuplicate },
               "separator",
@@ -278,7 +280,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
         </div>
       ) : (
         <div className="border-t border-gray-100 px-3 py-4 sm:px-4 dark:border-white/5">
-          <GuildPicker gardenId={gardenId} bedId={bed.id} bedWidth={bed.width} bedHeight={bed.height} />
+          {bed.squareSizeCm === undefined && <GuildPicker gardenId={gardenId} bedId={bed.id} bedWidth={bed.width} bedHeight={bed.height} />}
         </div>
       )}
       {/* Side pane only: on phones the same crops are one tap away in the grid. */}

@@ -48,6 +48,15 @@ describe("forecast growing area", () => {
     expect(bedPlantAreas(withPath, map, 30).reduce((s, a) => s + a.areaM2, 0)).toBeCloseTo(0.54);
   });
 
+  it("uses the bed's square area once for each occupied square", () => {
+    const squareBed = { ...bed(10, 10, ["tomato", "radish"]), squareSizeCm: 30.48, paths: ["1-0"] };
+    squareBed.cells[0].plantCount = 9;
+    const areas = bedPlantAreas(squareBed, map, 40);
+    expect(areas).toHaveLength(1);
+    expect(areas[0].areaM2).toBeCloseTo(0.3048 ** 2);
+    expect(bedForecastKg(squareBed, map, 30)).toBeCloseTo(0.3048 ** 2 * 8);
+  });
+
   it("the sufficiency forecast uses the same yield as getForecastYield", () => {
     const g = garden(bed(10, 10, ["tomato", "tomato", "radish"]));
     const forecastKg = getForecastYield([g], map, 30).totalGrams / 1000;

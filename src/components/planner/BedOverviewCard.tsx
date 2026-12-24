@@ -1,3 +1,4 @@
+import { bedCellSizeCm, bedPlantCount } from "@/lib/bedGeometry";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Copy, Pencil, Trash2, Wand2, TriangleAlert, ShieldCheck, Maximize2 } from "lucide-react";
@@ -39,7 +40,8 @@ export const BedOverviewCard = memo(function BedOverviewCard({ bed, plantMap, gr
     return { conflicts, conflictMap: getCellConflicts(conflicts), species };
   }, [bed, plantMap]);
 
-  const size = formatDimensions(bed.width * gridCellSizeCm, bed.height * gridCellSizeCm);
+  const edgeCm = bedCellSizeCm(bed, gridCellSizeCm);
+  const size = formatDimensions(bed.width * edgeCm, bed.height * edgeCm);
   // Six icons, or five plus "+n" so the row never grows past six slots.
   const shown = species.length > 6 ? species.slice(0, 5) : species;
 
@@ -58,7 +60,7 @@ export const BedOverviewCard = memo(function BedOverviewCard({ bed, plantMap, gr
             </button>
           </h2>
           <p className="truncate text-xs text-gray-500 dark:text-gray-400">
-            {[size, t(`planner.environmentTypes.${envType}`), t("season.plants", { count: bed.cells.length })].join(" · ")}
+            {[size, t(`planner.environmentTypes.${envType}`), t("season.plants", { count: bedPlantCount(bed) })].join(" · ")}
           </p>
         </div>
         <div className="relative z-10 -mt-1 -mr-1">
@@ -67,7 +69,7 @@ export const BedOverviewCard = memo(function BedOverviewCard({ bed, plantMap, gr
             items={[
               { label: t("planner.openBed"), icon: Maximize2, onSelect: () => onOpen(bed.id) },
               { label: t("planner.editBed"), icon: Pencil, onSelect: () => onEdit(bed.id) },
-              { label: t("planner.autoFill"), icon: Wand2, onSelect: () => onAutoFill(bed.id) },
+              ...(bed.squareSizeCm === undefined ? [{ label: t("planner.autoFill"), icon: Wand2, onSelect: () => onAutoFill(bed.id) }] : []),
               { label: t("common.duplicate"), icon: Copy, onSelect: () => onDuplicate(bed.id) },
               "separator",
               { label: t("planner.deleteBed"), icon: Trash2, danger: true, onSelect: () => onDelete(bed.id) },

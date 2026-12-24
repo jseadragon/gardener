@@ -157,3 +157,48 @@ test("planner overview: a tap anywhere on the bed card opens the bed, also on th
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator("[data-bed-grid]")).toBeVisible();
 });
+
+test("square-grid bed keeps its exact square size and plant count", async ({ page }) => {
+  await page.getByRole("link", { name: /Garden Planner|Planner/i }).first().click();
+  await page.getByRole("button", { name: /Add bed/i }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input").first().fill("Square Bed");
+  await dialog.getByRole("radio", { name: "Square grid" }).click();
+  await dialog.getByRole("radio", { name: "Custom" }).click();
+  await dialog.getByRole("button", { name: /40\s*cm/ }).click();
+  await expect(dialog.getByRole("textbox", { name: /Square size/ })).toHaveValue("40");
+  await dialog.getByRole("radio", { name: /Square-foot gardening/ }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Square Bed" })).toBeVisible();
+
+  const palette = page.locator("aside");
+  await palette.getByPlaceholder("Search plants…").fill("carrot");
+  await palette.getByRole("button", { name: /Carrot/ }).first().click();
+  const square = page.locator('[data-x="0"][data-y="0"]');
+  await square.click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await square.click();
+  const count = page.getByRole("spinbutton", { name: "Plants per square" });
+  await expect(count).toHaveValue("1");
+  await count.fill("0");
+  await count.blur();
+  await expect(count).toHaveValue("1");
+  await count.fill("9");
+  await expect(square).toHaveAccessibleName(/Carrot, 9 plants/);
+
+  await page.reload();
+  await expect(square).toHaveAccessibleName(/Carrot, 9 plants/);
+  await page.goto("/#/settings");
+  await page.getByRole("radio", { name: "Imperial (US)" }).click();
+  await page.goto("/#/planner");
+  await page.getByRole("button", { name: "Garden actions" }).click();
+  await page.getByRole("menuitem", { name: "Print bed layout" }).click();
+  const printLayout = page.locator("#print-bed-layout");
+  await expect(printLayout.getByText(/4 × 8\s*ft/)).toBeVisible();
+  await expect(printLayout.getByText("×9", { exact: true })).toBeVisible();
+
+  const bed = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("gardener-storage") ?? "{}").state.gardens[0].beds[0],
+  );
+  expect(bed).toMatchObject({ squareSizeCm: 30.48, width: 4, height: 8, cells: [{ plantId: "carrot", plantCount: 9 }] });
+});
