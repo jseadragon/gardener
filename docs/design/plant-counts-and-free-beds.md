@@ -505,7 +505,7 @@ Proposed direction: a second layer, `Bed.intercrops?: Planting[]`, for plantings
 - Older builds carry `intercrops` as an unknown bed field (`shapeGardens` spreads the bed) and never resolve claims in it. They lose remote changes to it when they merge, because bed fields are local there; new builds union it by planting id like `plantings`, and `grownAs` and the grid rule of §3.6 and §6.3 apply to it like to `plantings`.
 - Forecasts credit each intercrop with a share of the shared footprint (default 1.0 each, so a three-sisters bed yields more than a single crop; Q6), rotation counts every layer, the planner draws intercrops as an outline over the main crop, and warnings are skipped for marked overlaps.
 
-This needs its own short design once stages 1–3 are in use.
+Designed in [intercropping.md](intercropping.md).
 
 ## 12. Testing
 
