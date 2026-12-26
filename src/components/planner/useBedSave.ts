@@ -5,6 +5,7 @@ import { useToast } from "@/components/ui/Toast";
 import type { Bed, SiteBedObject } from "@/types/garden";
 import { bedCellCm, bedLayout } from "@/lib/plantCounts";
 import { bedObjectId } from "@/lib/site";
+import { freeDraftRefusal, isFreeGrid } from "@/lib/freeBeds";
 import { draftCellCm, draftToBed, type BedDraft, type BedReplacement } from "./bedDraft";
 
 /** What saving the bed dialog did; the page adds its own follow-up (open the bed, place it on the map). */
@@ -30,18 +31,32 @@ interface Options {
  *    optionally renamed, the map place optionally swapped, and one undo that
  *    removes the new bed and puts the old place and name back while the new bed
  *    is still empty.
+ * Free beds (§4.2, §7.1): a new free bed (also the replacement) is checked
+ * against the cell cap and the grid range before it is created; setBedGrid's
+ * cap and budget refusals get their own message. The dialog shows the same
+ * reasons before saving, so these are a safety net.
  * Toasts are shown here, so both pages say the same.
  */
 export function useBedSave(gardenId: string | null, { pushUndo, guardUndo }: Options) {
   const { t } = useTranslation();
   const { toast } = useToast();
 
+  /** A new free bed of this draft that the store would refuse: toasts the reason. */
+  const refusesNewFree = useCallback((d: BedDraft, cellSizeCm: number): boolean => {
+    if (d.layout !== "free") return false;
+    const { width, height } = draftToBed(d, cellSizeCm);
+    const refusal = isFreeGrid(cellSizeCm) ? freeDraftRefusal(undefined, "free", cellSizeCm, width, height, useStore.getState().gardens) : "invalid";
+    if (!refusal) return false;
+    toast(t(refusal === "budget" ? "planner.free.budget" : refusal === "tooLarge" ? "planner.free.tooLargeAction" : "planner.layout.failed"), "error");
+    return true;
+  }, [t, toast]);
+
   // "Create a new bed with this grid" (§3.6).
   const replaceBed = useCallback((d: BedDraft, old: Bed, r: BedReplacement, cellSizeCm: number): BedSaveResult => {
     const s = useStore.getState();
     const gid = gardenId;
     const garden = s.gardens.find((g) => g.id === gid);
-    if (!gid || !garden) return { kind: "failed" };
+    if (!gid || !garden || refusesNewFree(d, cellSizeCm)) return { kind: "failed" };
     const grid = d.layout === "grid" ? {} : { layout: d.layout };
     const name = t("planner.layout.newBedName", { name: d.name.trim() || old.name });
     // The new bed starts empty: nothing is copied, so nothing is converted (§3.6).
@@ -69,7 +84,7 @@ export function useBedSave(gardenId: string | null, { pushUndo, guardUndo }: Opt
     toast(t("planner.layout.newBedCreated", { name }), "success", { action: { label: t("common.undo"), onClick: guardUndo(undo) } });
     if (placement === "refused") toast(t("planner.layout.newBedNotOnMap"), "warning");
     return { kind: "replaced", bedId, placement };
-  }, [gardenId, pushUndo, guardUndo, t, toast]);
+  }, [gardenId, pushUndo, guardUndo, refusesNewFree, t, toast]);
 
   return useCallback((draft: BedDraft, editing: Bed | undefined, replace?: BedReplacement): BedSaveResult => {
     const store = useStore.getState();
@@ -83,6 +98,7 @@ export function useBedSave(gardenId: string | null, { pushUndo, guardUndo }: Opt
     const ownSize = draft.layout !== "grid" || editing?.cellSizeCm !== undefined ? { cellSizeCm: size } : {};
 
     if (!editing) {
+      if (refusesNewFree(draft, size)) return { kind: "failed" };
       const fields = draftToBed(draft, size);
       const bedId = store.addBed(gardenId, { ...fields, ...grid, ...ownSize, x: 0, y: garden.beds.length });
       if (!bedId) return { kind: "failed" };
@@ -96,7 +112,7 @@ export function useBedSave(gardenId: string | null, { pushUndo, guardUndo }: Opt
     if (layoutChanges || size !== bedCellCm(editing, global)) {
       const result = store.setBedGrid(gardenId, editing.id, { layout: draft.layout, cellSizeCm: size, widthM: draft.widthM, heightM: draft.heightM });
       if (result !== "ok" && result !== "unchanged") {
-        toast(t("planner.layout.failed"), "error");
+        toast(t(result === "budget" ? "planner.free.budget" : result === "tooLarge" ? "planner.free.tooLargeAction" : "planner.layout.failed"), "error");
         return { kind: "failed" };
       }
     }
@@ -106,8 +122,11 @@ export function useBedSave(gardenId: string | null, { pushUndo, guardUndo }: Opt
     const inside = (k: string) => { const [x, y] = k.split("-").map(Number); return x < fields.width && y < fields.height; };
     // Crops and plans outside the new size are dropped by updateBed (fitToBed); history keeps them.
     store.updateBed(gardenId, editing.id, { ...fields, paths: (current.paths ?? []).filter(inside) });
+    // A free bed resized past its cap or budget stays as it was; the store's notice says why.
+    const saved = useStore.getState().gardens.find((g) => g.id === gardenId)?.beds.find((b) => b.id === editing.id);
+    if (saved && (saved.width !== fields.width || saved.height !== fields.height)) return { kind: "failed" };
     toast(t("planner.bedSaved"), "success");
     return { kind: "saved" };
 
-  }, [gardenId, replaceBed, t, toast]);
+  }, [gardenId, replaceBed, refusesNewFree, t, toast]);
 }

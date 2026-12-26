@@ -247,9 +247,10 @@ export interface PlantingAt {
  * What occupies each cell of the bed between `from` and `to` (whole days,
  * both included): one entry per planting and in-bounds, non-path key, with
  * the share of the range in calendar days (a daylight-saving change does not
- * tilt it). Skipped plans never occupy anything.
+ * tilt it). Skipped plans never occupy anything. `only` limits the entries to
+ * these keys (a forecast reads its own keys only, design plant-counts §10).
  */
-export function plantingsAt(bed: Bed, from: Date, to: Date, ctx: OccupancyCtx, occOf: OccupancyOf = occupancy): PlantingAt[] {
+export function plantingsAt(bed: Bed, from: Date, to: Date, ctx: OccupancyCtx, occOf: OccupancyOf = occupancy, only?: ReadonlySet<CellKey>): PlantingAt[] {
   const lo = startOfDay(from);
   const hi = addDays(startOfDay(to), 1);
   const span = differenceInCalendarDays(hi, lo);
@@ -266,7 +267,7 @@ export function plantingsAt(bed: Bed, from: Date, to: Date, ctx: OccupancyCtx, o
     const days = differenceInCalendarDays(end, begin);
     if (days <= 0) continue;
     const share = Math.min(1, days / span);
-    for (const key of p.cells) if (usable(key)) out.push({ key, planting: p, share, start: occ.start });
+    for (const key of p.cells) if ((!only || only.has(key)) && usable(key)) out.push({ key, planting: p, share, start: occ.start });
   }
   return out;
 }

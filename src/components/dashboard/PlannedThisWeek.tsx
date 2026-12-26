@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
+import { usePlantingSize } from "@/components/planner/usePlantingSize";
 import { formatAt } from "@/components/planner/planTime";
 
 /**
@@ -30,6 +31,7 @@ import { formatAt } from "@/components/planner/planTime";
  */
 export const PlannedThisWeek = memo(function PlannedThisWeek() {
   const { t } = useTranslation();
+  const plantingSize = usePlantingSize();
   const navigate = useNavigate();
   const { formatDate } = useFormat();
   const plantMap = usePlantMap();
@@ -92,7 +94,7 @@ export const PlannedThisWeek = memo(function PlannedThisWeek() {
                   meta={[
                     multipleGardens && plan.gardenName,
                     bed.name,
-                    t("season.cells", { count: planting.cells.length }),
+                    plantingSize(planting, bed),
                     <time key="d" dateTime={planting.plannedDate}>{formatDate(planting.plannedDate!, "short")}</time>,
                   ]}
                   onClick={() => open(plan)}

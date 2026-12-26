@@ -690,7 +690,8 @@
       "newBedCreated": "“{{name}}” created with the new grid",
       "newBedNotOnMap": "The new bed is not on the map yet: the map is at its size limit.",
       "failed": "The bed’s grid could not be changed.",
-      "undoUsed": "Undo is no longer available: the new bed already has crops."
+      "undoUsed": "Undo is no longer available: the new bed already has crops.",
+      "freeHint": "Each crop is a rectangle on a fine grid, sized from its spacing."
     },
     "squareSize": "Square size",
     "cellSize": "Cell size",
@@ -714,7 +715,26 @@
     "countRange": "Between 1 and {{max}}",
     "cellPlants_one": "{{count}} plant",
     "cellPlants_other": "{{count}} plants",
-    "perSquareFact": "Per square: {{perSquare}}"
+    "perSquareFact": "Per square: {{perSquare}}",
+    "freeGrid": "Grid size",
+    "freeMeta": "{{size}} grid",
+    "free": {
+      "tooLarge": "At this grid a free bed holds at most {{size}} ({{cells}} cells).",
+      "tooLargeAction": "This free bed would be too large. Choose a coarser grid or a smaller size.",
+      "budget": "This bed’s notes and crops have reached its storage limit.",
+      "budgetOver": "Saved, but this bed is over its storage limit. Shorten notes or clear old crops.",
+      "budgetUse": "Storage used: {{percent}}",
+      "place": "Place at a free spot",
+      "placeHint": "Tap the bed where it should go ({{size}}), or place it at a free spot.",
+      "placeHintClick": "Click the bed where it should go ({{size}}), or place it at a free spot.",
+      "placed": "{{plant}} placed ({{size}})",
+      "noRoom": "No free spot of {{size}} left in this bed.",
+      "inspectHint": "Tap a crop, or pick it in the list below, to see it.",
+      "inspectHintClick": "Click a crop, or pick it in the list below, to see it.",
+      "canvasLabel": "{{name}}, free bed, {{size}}",
+      "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} plant",
+      "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plants"
+    }
   },
   "plants": {
     "title": "Plants",

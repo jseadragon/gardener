@@ -2,6 +2,7 @@ import type { Plant } from "@/types/plant";
 import type { EnvironmentType } from "@/types/garden";
 import { addDays, addWeeks } from "date-fns";
 import { seasonFrost, suitsEnvironment } from "@/lib/season";
+import { fitsFreeArea } from "@/lib/freeBeds";
 
 // --- "Jetzt säen & pflanzen": one source for palette, dashboard and calendar ---
 
@@ -212,6 +213,12 @@ export interface AgendaBedContext extends AgendaBed {
   frostProtectionWeeks: number;
   /** Free cells now; a full bed offers nothing to sow or plant *now*. Unknown = not checked. */
   freeCells?: number;
+  /**
+   * Free beds (design plant-counts §5): the free area in cm² and the bed's cell size; a crop is
+   * offered only while one default footprint of it fits by area (lib/freeBeds.ts fitsFreeArea).
+   */
+  freeAreaCm2?: number;
+  cellCm?: number;
   /** Crops standing in the bed: no second sowing of the same crop is suggested there now. */
   plantIds?: string[];
 }
@@ -230,6 +237,7 @@ export function getGardenSowingAgenda(
   opts: Pick<SowingOptions, "now" | "horizonWeeks"> = {},
 ): { now: PlantableNow[]; soon: PlantableSoon[] } {
   if (beds.length === 0) return getSowingAgenda(plants, lastFrostDate, { ...opts, includeIndoor: true });
+  const plantById = beds.some((b) => b.freeAreaCm2 !== undefined) ? new Map(plants.map((p) => [p.id, p])) : null;
   const now = new Map<string, PlantableNow>();
   const soon = new Map<string, PlantableSoon>();
   for (const bed of beds) {
@@ -237,6 +245,7 @@ export function getGardenSowingAgenda(
     for (const item of agenda.now) {
       // "Now" needs room now, and not the same crop again where it still stands.
       if (bed.freeCells === 0 || bed.plantIds?.includes(item.plantId)) continue;
+      if (bed.freeAreaCm2 !== undefined && bed.cellCm && !fitsFreeArea(bed.freeAreaCm2, plantById?.get(item.plantId), bed.cellCm)) continue;
       const key = `${item.plantId}|${item.action}`;
       const ref = { id: bed.id, name: bed.name, date: item.until };
       const hit = now.get(key);

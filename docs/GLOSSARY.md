@@ -19,6 +19,8 @@ last column shows up again.
 | planner cell | Feld | casilla | case | ruta | de *Zelle*; es *celda*; fr *cellule*; sv *cell* |
 | square-foot bed | Quadratbeet | bancal en cuadrícula | planche quadrillée | kvadratbädd | fr *planche en carrés* (refused by the *carré* rule) |
 | square (cell of a square-foot bed) | Feld | casilla | case | ruta | fr *carré*; de *Quadrat* as a label |
+| free bed (crops as rectangles on a fine grid) | Freiformbeet | bancal libre | planche libre | fri bädd | – |
+| station (one sowing or planting spot) | Pflanzstelle | golpe | poquet | såpunkt | es *estación*; fr *station* |
 | path (in a bed or on the map) | Weg | camino | allée | gång | es *sendero* |
 | row | Reihe | fila | rang | rad | es *hilera* |
 | planting | Pflanzung | plantación | plantation | plantering | – |

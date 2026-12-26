@@ -690,7 +690,8 @@
       "newBedCreated": "”{{name}}” skapad med det nya rutnätet",
       "newBedNotOnMap": "Den nya bädden är inte på kartan än: kartan har nått sin storleksgräns.",
       "failed": "Bäddens rutnät kunde inte ändras.",
-      "undoUsed": "Det går inte längre att ångra: den nya bädden har redan plantor."
+      "undoUsed": "Det går inte längre att ångra: den nya bädden har redan plantor.",
+      "freeHint": "Varje gröda är en rektangel på ett fint rutnät, lika stor som dess planteringsavstånd."
     },
     "squareSize": "Rutstorlek",
     "cellSize": "Rutstorlek",
@@ -714,7 +715,26 @@
     "countRange": "Mellan 1 och {{max}}",
     "cellPlants_one": "{{count}} planta",
     "cellPlants_other": "{{count}} plantor",
-    "perSquareFact": "Per ruta: {{perSquare}}"
+    "perSquareFact": "Per ruta: {{perSquare}}",
+    "freeGrid": "Rutnätsstorlek",
+    "freeMeta": "Rutnät {{size}}",
+    "free": {
+      "tooLarge": "Med det här rutnätet rymmer en fri bädd högst {{size}} ({{cells}} rutor).",
+      "tooLargeAction": "Den fria bädden skulle bli för stor. Välj ett grövre rutnät eller en mindre storlek.",
+      "budget": "Bäddens anteckningar och grödor har nått dess lagringsgräns.",
+      "budgetOver": "Sparat, men bädden är över sin lagringsgräns. Korta anteckningarna eller rensa gamla grödor.",
+      "budgetUse": "Lagring använd: {{percent}}",
+      "place": "Placera på en ledig plats",
+      "placeHint": "Tryck i bädden där den ska stå ({{size}}), eller placera den på en ledig plats.",
+      "placeHintClick": "Klicka i bädden där den ska stå ({{size}}), eller placera den på en ledig plats.",
+      "placed": "{{plant}} placerad ({{size}})",
+      "noRoom": "Ingen ledig plats på {{size}} kvar i bädden.",
+      "inspectHint": "Tryck på en gröda, eller välj den i listan nedanför, för att se den.",
+      "inspectHintClick": "Klicka på en gröda, eller välj den i listan nedanför, för att se den.",
+      "canvasLabel": "{{name}}, fri bädd, {{size}}",
+      "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} planta",
+      "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plantor"
+    }
   },
   "plants": {
     "title": "Växter",

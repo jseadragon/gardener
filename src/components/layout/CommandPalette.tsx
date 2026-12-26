@@ -11,6 +11,7 @@ import { useFormat } from "@/hooks/useFormat";
 import { applyTheme } from "@/lib/theme";
 import { exportAllData } from "@/lib/dataExport";
 import { todayISO } from "@/lib/format";
+import { bedCellCm, bedLayout } from "@/lib/plantCounts";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { useToast } from "@/components/ui/Toast";
 import { TONE_SOFT } from "@/components/ui/tone";
@@ -77,7 +78,7 @@ export function CommandPalette({ open, onClose, initialQuery = "" }: CommandPale
   const navigate = useNavigate();
   const { pathname, search, hash } = useLocation();
   const { toast } = useToast();
-  const { formatDate } = useFormat();
+  const { formatArea, formatDate } = useFormat();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -87,10 +88,10 @@ export function CommandPalette({ open, onClose, initialQuery = "" }: CommandPale
   const [debounced, setDebounced] = useState("");
   const [active, setActive] = useState(0);
 
-  const { gardens, animals, tasks, journalEntries, theme, setTheme, setActiveGarden } = useStore(
+  const { gardens, animals, tasks, journalEntries, theme, setTheme, setActiveGarden, gridCellSizeCm } = useStore(
     useShallow((s) => ({
       gardens: s.gardens, animals: s.animals, tasks: s.tasks, journalEntries: s.journalEntries,
-      theme: s.theme, setTheme: s.setTheme, setActiveGarden: s.setActiveGarden,
+      theme: s.theme, setTheme: s.setTheme, setActiveGarden: s.setActiveGarden, gridCellSizeCm: s.gridCellSizeCm,
     })),
   );
   const plants = usePlants();
@@ -242,7 +243,9 @@ export function CommandPalette({ open, onClose, initialQuery = "" }: CommandPale
             for (const b of g.beds) {
               const count = b.cells.filter((c) => c.plantId === p.id).length;
               if (!count || !cap("beds")) continue;
-              const cells = t("shell.command.cellCount", { count });
+              // Free beds: the area the crop covers, not its 10 cm cells (design plant-counts §5).
+              const cm = bedCellCm(b, gridCellSizeCm);
+              const cells = bedLayout(b) === "free" ? formatArea((count * cm * cm) / 10_000) : t("shell.command.cellCount", { count });
               out.push({
                 id: `bedplant:${b.id}:${p.id}`, group: "beds", // The bed leads (free text, never glued into a sentence, DS §14);
                 // the plant and its cell count are the hint.
@@ -295,7 +298,7 @@ export function CommandPalette({ open, onClose, initialQuery = "" }: CommandPale
       }
     }
     return out;
-  }, [go, debounced, plants, gardens, animals, tasks, journalEntries, getPlantName, t, formatDate, setActiveGarden]);
+  }, [go, debounced, plants, gardens, animals, tasks, journalEntries, getPlantName, t, formatArea, formatDate, setActiveGarden, gridCellSizeCm]);
 
   const results = useMemo(() => {
     const q = normalize(query.trim());

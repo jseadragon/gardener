@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Navigate, useParams } from "react-router-dom
 import { migrateLegacyPhotos } from "@/lib/migratePhotos";
 import { gcUnusedSiteImages } from "@/lib/siteMedia";
 import { useStorageHealth } from "@/hooks/useStorageHealth";
+import { useFreeBedNotices } from "@/hooks/useFreeBedNotices";
 import { AppShell } from "@/components/layout/AppShell";
 import { Dashboard } from "@/components/dashboard/Dashboard";
 import { useStore } from "@/store";
@@ -83,6 +84,7 @@ export default function App() {
   const gardens = useStore((s) => s.gardens);
   const [onboardingDone, setOnboardingDone] = useState(gardens.length > 0);
   useStorageHealth();
+  useFreeBedNotices();
 
   // Photos written before v4 still sit in localStorage; move them once.
   useEffect(() => {

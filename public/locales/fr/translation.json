@@ -718,7 +718,8 @@
       "newBedCreated": "« {{name}} » créée avec la nouvelle grille",
       "newBedNotOnMap": "La nouvelle planche n’est pas encore sur la carte : la carte a atteint sa taille maximale.",
       "failed": "La grille de la planche n’a pas pu être modifiée.",
-      "undoUsed": "L’annulation n’est plus possible : la nouvelle planche a déjà des cultures."
+      "undoUsed": "L’annulation n’est plus possible : la nouvelle planche a déjà des cultures.",
+      "freeHint": "Chaque culture est un rectangle sur une grille fine, à la taille de son espacement."
     },
     "squareSize": "Taille de case",
     "cellSize": "Taille de case",
@@ -744,7 +745,27 @@
     "cellPlants_one": "{{count}} plant",
     "cellPlants_many": "{{count}} plants",
     "cellPlants_other": "{{count}} plants",
-    "perSquareFact": "Par case : {{perSquare}}"
+    "perSquareFact": "Par case : {{perSquare}}",
+    "freeGrid": "Taille de la grille",
+    "freeMeta": "Grille de {{size}}",
+    "free": {
+      "tooLarge": "Avec cette grille, une planche libre fait au plus {{size}} ({{cells}} cases).",
+      "tooLargeAction": "Cette planche libre serait trop grande. Choisissez une grille plus large ou une taille plus petite.",
+      "budget": "Les notes et cultures de cette planche ont atteint sa limite de stockage.",
+      "budgetOver": "Enregistré, mais cette planche dépasse sa limite de stockage. Raccourcissez les notes ou libérez d’anciennes cultures.",
+      "budgetUse": "Stockage utilisé : {{percent}}",
+      "place": "Placer à un endroit libre",
+      "placeHint": "Touchez la planche là où elle doit aller ({{size}}), ou placez-la à un endroit libre.",
+      "placeHintClick": "Cliquez sur la planche là où elle doit aller ({{size}}), ou placez-la à un endroit libre.",
+      "placed": "Placé : {{plant}} ({{size}})",
+      "noRoom": "Plus aucun endroit libre de {{size}} dans cette planche.",
+      "inspectHint": "Touchez une culture, ou choisissez-la dans la liste ci-dessous, pour l’examiner.",
+      "inspectHintClick": "Cliquez sur une culture, ou choisissez-la dans la liste ci-dessous, pour l’examiner.",
+      "canvasLabel": "{{name}}, planche libre, {{size}}",
+      "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} plant",
+      "a11yPlanting_many": "{{plant}}, {{size}}, {{count}} plants",
+      "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plants"
+    }
   },
   "plants": {
     "title": "Plantes",

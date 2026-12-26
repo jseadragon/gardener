@@ -690,7 +690,8 @@
       "newBedCreated": "„{{name}}“ mit dem neuen Raster angelegt",
       "newBedNotOnMap": "Das neue Beet ist noch nicht auf der Karte: Die Karte hat ihre Größengrenze erreicht.",
       "failed": "Das Raster des Beets ließ sich nicht ändern.",
-      "undoUsed": "Rückgängig ist nicht mehr möglich: Im neuen Beet stehen schon Pflanzen."
+      "undoUsed": "Rückgängig ist nicht mehr möglich: Im neuen Beet stehen schon Pflanzen.",
+      "freeHint": "Jede Kultur ist ein Rechteck auf einem feinen Raster, so groß wie ihr Pflanzabstand."
     },
     "squareSize": "Feldgröße",
     "cellSize": "Feldgröße",
@@ -714,7 +715,26 @@
     "countRange": "Zwischen 1 und {{max}}",
     "cellPlants_one": "{{count}} Pflanze",
     "cellPlants_other": "{{count}} Pflanzen",
-    "perSquareFact": "Pro Feld: {{perSquare}}"
+    "perSquareFact": "Pro Feld: {{perSquare}}",
+    "freeGrid": "Rastergröße",
+    "freeMeta": "Raster {{size}}",
+    "free": {
+      "tooLarge": "Bei diesem Raster hat ein Freiformbeet höchstens {{size}} ({{cells}} Felder).",
+      "tooLargeAction": "Dieses Freiformbeet wäre zu groß. Wähle ein gröberes Raster oder eine kleinere Größe.",
+      "budget": "Notizen und Kulturen dieses Beets haben seine Speichergrenze erreicht.",
+      "budgetOver": "Gespeichert, aber dieses Beet liegt über seiner Speichergrenze. Kürze Notizen oder räume alte Kulturen ab.",
+      "budgetUse": "Speicher belegt: {{percent}}",
+      "place": "An freier Stelle platzieren",
+      "placeHint": "Tippe ins Beet, wo sie hin soll ({{size}}), oder platziere sie an einer freien Stelle.",
+      "placeHintClick": "Klicke ins Beet, wo sie hin soll ({{size}}), oder platziere sie an einer freien Stelle.",
+      "placed": "{{plant}} platziert ({{size}})",
+      "noRoom": "In diesem Beet ist keine freie Stelle von {{size}} mehr.",
+      "inspectHint": "Tippe auf eine Kultur oder wähle sie in der Liste darunter, um sie anzusehen.",
+      "inspectHintClick": "Klicke auf eine Kultur oder wähle sie in der Liste darunter, um sie anzusehen.",
+      "canvasLabel": "{{name}}, Freiformbeet, {{size}}",
+      "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} Pflanze",
+      "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} Pflanzen"
+    }
   },
   "plants": {
     "title": "Pflanzen",
