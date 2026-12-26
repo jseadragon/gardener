@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import i18next from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -239,6 +239,19 @@ describe("BedDialog: layout and square size", () => {
     expect(dialog.getByLabelText("Square size (in)")).toHaveValue("12");
   });
 
+  it("stores a size typed in inches converted to cm", async () => {
+    seed([]);
+    useStore.setState({ unitSystem: "imperial" });
+    const { dialog, onSave } = open();
+    await userEvent.type(dialog.getByLabelText("Name"), "SFG");
+    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(customize(dialog));
+    await userEvent.clear(dialog.getByLabelText("Square size (in)"));
+    await userEvent.type(dialog.getByLabelText("Square size (in)"), "18");
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ layout: "squares", cellSizeCm: 45.72 }));
+  });
+
   it("an out-of-range size keeps Save disabled and says the range", async () => {
     seed([]);
     const { dialog } = open();
@@ -265,6 +278,11 @@ describe("BedDialog: layout and square size", () => {
     fireEvent.change(dialog.getByLabelText("Square size (cm)"), { target: { value: "30" } });
     expect(dialog.queryByRole("button", { name: "Save" })).toBeNull();
     expect(dialog.getByText(/Beds with crops or history keep their cell size/)).toBeInTheDocument();
+    // Closing the field keeps the reason for "Create a new bed" in view.
+    await userEvent.click(customize(dialog));
+    await waitFor(() => expect(customize(dialog).closest("details")).not.toHaveAttribute("open"));
+    expect(customize(dialog).closest("details")!.nextElementSibling).toHaveTextContent(/Beds with crops or history keep their cell size/);
+    await userEvent.click(customize(dialog));
     const place = dialog.getByRole("checkbox", { name: "Use the old bed’s place on the map" });
     expect(place).toBeChecked();
     await userEvent.click(dialog.getByRole("button", { name: "Create a new bed with this grid" }));

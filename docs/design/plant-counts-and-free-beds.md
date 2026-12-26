@@ -405,7 +405,7 @@ The link points at the same deployment (`window.location.origin`, `sharing.ts` l
 ### 7.1 Bed dialog (stage 2 for squares, stage 3 for free)
 
 - A `SegmentedControl` "Layout" above the size fields: *Grid* · *Squares* · *Free* (labels in §8). *Grid* is the default and looks as today.
-- *Squares*: 12 in by default in imperial, or 30 cm in metric. Open **Customize square size** to edit the size in the current units. The control starts closed.
+- *Squares*: 12 in by default in imperial, or 30 cm in metric. Open **Customize square size** to edit the size in the current units. The control starts closed; its size-lock or own-size hint also shows below it while closed. A *Grid* bed with its own cell size shows the "Cell size" field.
 - *Free*: "Grid" shows 10 cm (4 in in imperial, 10.16 cm) and allows 10–30 cm.
 - The grid line under the size fields (`planner.gridInfo`) uses the bed's size. Square beds say "4 × 8 squares".
 - A bed that went through `setBedGrid` keeps its own cell size, also when switched back to *Grid*, and it no longer follows the Settings value (field hint `planner.layout.ownSize`).
@@ -549,7 +549,7 @@ Designed in [intercropping.md](intercropping.md).
 Types, `plantCounts.ts`, sanitising (counts, `grownAs`, bed fields, bed caps), `joinTarget`/`applyFields`, `setBedGrid` with the size lock, the `updateBed` filter and cap, the merge grid rule, `bedPlantAreas`/`forecastPlanting` via `plantingAreaM2`, `bedCellCm` in every size reader, `validatePlacement` caller and on the map, plant-number labels via `plantsInPlanting`, `bedUseByMonth` by area, the garden file's bed fields, the link and large-bed limits. Classic beds keep their cell radii, so classic data gives the same numbers and warnings everywhere (§12). No UI to create square or free beds yet. About 20 files, mostly mechanical. Owner side (or anyone): it unblocks both contributors.
 
 ### PR 2: square beds with counts (#141)
-`layout: "squares"` in the bed dialog with square size and presets, count badges and dot patterns in `BedGrid`, the inspector's count field, `PlantInfoPanel`, density note, auto-fill step 1, sharing `cs`/`l`/row densities, i18n and glossary. Suits jseadragon.
+`layout: "squares"` in the bed dialog with square size, count badges and dot patterns in `BedGrid`, the inspector's count field, `PlantInfoPanel`, density note, auto-fill step 1, sharing `cs`/`l`/row densities, i18n and glossary. Suits jseadragon.
 
 ### PR 3: free beds with rectangle plantings and counts (#125)
 - **3a:** `layout: "free"` in the model and dialog, the byte budget and cell cap in every growing action, the read-only `FreeBedCanvas` (SVG, one group per planting; free beds never render through `BedGrid`), map drawing per planting, `freeCells` by area, size and speed budgets.
