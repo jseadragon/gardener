@@ -14,7 +14,8 @@ import type { Plant } from "@/types/plant";
 import type { Bed, EnvironmentType, Garden } from "@/types/garden";
 import type { SiteLayer } from "@/types/site";
 import type { HarvestReadyItem } from "@/lib/season";
-import { plantsInBed } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, plantsInBed } from "@/lib/plantCounts";
+import { FreeBedPicture } from "@/components/planner/FreeBedPicture";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { IconButton } from "@/components/ui/IconButton";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
@@ -46,19 +47,21 @@ export interface PlacedBed {
 
 /**
  * Beds have no real positions yet (`bed.x/y` is only their order), so the map
- * packs them in shelf rows in their planner order: true proportions, one cell
- * size `u` for all beds, the largest that fits the width and `maxHeight`.
+ * packs them in shelf rows in their planner order: true proportions, one scale
+ * for all beds — `u` px per global cell, a bed with its own cell size to the
+ * same scale — the largest that fits the width and `maxHeight`.
  * Each row is centred and the beds sit on a common baseline like a plan.
  */
-export function packBeds(beds: Bed[], width: number, maxHeight: number): { u: number; placed: PlacedBed[]; height: number } {
+export function packBeds(beds: Bed[], width: number, maxHeight: number, gridCellSizeCm: number): { u: number; placed: PlacedBed[]; height: number } {
   let best: { u: number; placed: PlacedBed[]; height: number } = { u: 6, placed: [], height: 0 };
   for (let u = 30; u >= 6; u -= 1) {
     const rows: PlacedBed[][] = [[]];
     let x = 0;
     let fits = true;
     for (const bed of beds) {
-      const w = Math.max(1, bed.width) * u;
-      const h = Math.max(1, bed.height) * u;
+      const cell = (u * bedCellCm(bed, gridCellSizeCm)) / gridCellSizeCm;
+      const w = Math.max(1, bed.width) * cell;
+      const h = Math.max(1, bed.height) * cell;
       const slot = Math.max(w, MIN_SLOT);
       if (slot > width) { fits = false; break; }
       if (x > 0 && x + slot > width) { rows.push([]); x = 0; }
@@ -204,17 +207,19 @@ export const GardenMap = memo(function GardenMap({ garden, now, harvestReady, fr
   );
 });
 
-/** The packed plan (no map, or no bed on it): packBeds' shelf rows, unchanged. */
+/** The packed plan (no map, or no bed on it): packBeds' shelf rows. */
 function PackedPlan({ beds, status, plantMap, gridCellSizeCm, width, maxHeight }: {
   beds: Bed[]; status: Map<string, SiteBedStatus>; plantMap: Map<string, Plant>; gridCellSizeCm: number; width: number; maxHeight: number;
 }) {
   const { t } = useTranslation();
   const plantName = usePlantName();
-  const { u, placed, height } = useMemo(() => packBeds(beds, width, maxHeight), [beds, width, maxHeight]);
-  const icons = u >= 18;
+  const { u, placed, height } = useMemo(() => packBeds(beds, width, maxHeight, gridCellSizeCm), [beds, width, maxHeight, gridCellSizeCm]);
   return (
     <ul aria-label={t("dashboard.mapLabel")} className="relative" style={{ height }}>
       {placed.map(({ bed, x, y, w, h, slot }) => {
+        const free = bedLayout(bed) === "free";
+        const cell = w / Math.max(1, bed.width);
+        const icons = cell >= 18;
         const s = status.get(bed.id);
         const pins = pinsOf(s);
         const label = bedMapLabel(bed, plantsInBed(bed, plantMap, gridCellSizeCm), s, t, plantName);
@@ -231,23 +236,24 @@ function PackedPlan({ beds, status, plantMap, gridCellSizeCm, width, maxHeight }
                 className={`relative mx-auto block transition-transform duration-150 group-hover:-translate-y-0.5 motion-reduce:transform-none ${SOIL} ${FRAME[bed.environmentType]}`}
                 style={{ width: w, height: h }}
               >
-                {[...paths].map((key) => {
+                {free && <FreeBedPicture bed={bed} cellCm={bedCellCm(bed, gridCellSizeCm)} scale={u / gridCellSizeCm} plantMap={plantMap} bare className="absolute inset-0 size-full" />}
+                {!free && [...paths].map((key) => {
                   const [cx, cy] = key.split("-").map(Number);
-                  return <span key={key} className="absolute bg-gray-100/80 dark:bg-white/10" style={{ left: cx * u, top: cy * u, width: u, height: u }} aria-hidden="true" />;
+                  return <span key={key} className="absolute bg-gray-100/80 dark:bg-white/10" style={{ left: cx * cell, top: cy * cell, width: cell, height: cell }} aria-hidden="true" />;
                 })}
-                {bed.cells.map((c) => {
+                {!free && bed.cells.map((c) => {
                   const plant = plantMap.get(c.plantId);
-                  const left = c.cellX * u;
-                  const top = c.cellY * u;
+                  const left = c.cellX * cell;
+                  const top = c.cellY * cell;
                   return icons && plant ? (
-                    <span key={`${c.cellX}-${c.cellY}`} className="absolute flex items-center justify-center" style={{ left, top, width: u, height: u }} aria-hidden="true">
-                      <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={Math.round(u * 0.78)} />
+                    <span key={`${c.cellX}-${c.cellY}`} className="absolute flex items-center justify-center" style={{ left, top, width: cell, height: cell }} aria-hidden="true">
+                      <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={Math.round(cell * 0.78)} />
                     </span>
                   ) : (
                     <span
                       key={`${c.cellX}-${c.cellY}`}
                       className="absolute rounded-full dark:opacity-90"
-                      style={{ left: left + u * 0.2, top: top + u * 0.2, width: u * 0.6, height: u * 0.6, backgroundColor: familyColors[familyOf(c.plantId, plantMap.get(c.plantId))] }}
+                      style={{ left: left + cell * 0.2, top: top + cell * 0.2, width: cell * 0.6, height: cell * 0.6, backgroundColor: familyColors[familyOf(c.plantId, plantMap.get(c.plantId))] }}
                       aria-hidden="true"
                     />
                   );

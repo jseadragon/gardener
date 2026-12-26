@@ -5,9 +5,16 @@ import { Button } from "@/components/ui/Button";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { useFormat } from "@/hooks/useFormat";
 import type { Garden } from "@/types/garden";
-import { bedCellCm } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout } from "@/lib/plantCounts";
+import { cropLabel } from "@/hooks/usePlantName";
+import { FreeBedPicture } from "./FreeBedPicture";
 import type { Plant } from "@/types/plant";
 import { useToday } from "@/hooks/useToday";
+
+/** Room for a free bed on the page, px, and its largest scale in px per cm (a classic 30 cm cell prints at 48 px). */
+const PRINT_WIDTH = 640;
+const PRINT_HEIGHT = 800;
+const PRINT_SCALE = 1.6;
 
 interface PrintBedLayoutProps {
   garden: Garden;
@@ -106,7 +113,17 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                   </span>
                 </h2>
 
-                {/* Grid */}
+                {/* Free beds to scale, one shape per planting; the others as their grid */}
+                {bedLayout(bed) === "free" ? (
+                  <FreeBedPicture
+                    bed={bed}
+                    cellCm={cellCm}
+                    scale={Math.min(PRINT_WIDTH / widthCm, PRINT_HEIGHT / heightCm, PRINT_SCALE)}
+                    plantMap={plantMap}
+                    namesOf={(g) => [cropLabel(getPlantName(g.plantId), g.variety), getPlantName(g.plantId)]}
+                    className="max-w-full"
+                  />
+                ) : (
                 <div
                   className="inline-block border border-gray-400 print:border-black"
                   style={{ lineHeight: 0 }}
@@ -142,6 +159,7 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                     </div>
                   ))}
                 </div>
+                )}
 
                 {/* Legend */}
                 {bedPlantIds.size > 0 && (
