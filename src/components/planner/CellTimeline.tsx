@@ -35,6 +35,8 @@ interface Props {
   bed: Bed;
   cellKey: string;
   ctx: OccupancyCtx;
+  /** The beds this bed replaces (rotationPredecessors), for the rotation advice. */
+  history?: readonly Bed[];
   /** Month a plan without a predecessor is suggested in (the viewed month, or today's). */
   planMonth: Date;
   onPostpone: (planting: Planting) => void;
@@ -80,7 +82,7 @@ const iso = (d: Date) => format(d, "yyyy-MM-dd");
  * from plantingIssues, and the plan actions (postpone, skip, delete). "Plan
  * next crop" opens a short plant list sorted by rotation fit and bed type.
  */
-export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, planMonth, onPostpone, onSkip, onDelete, onPlanNext, onPromote, onClear, onTurnIntoPlan, readOnly = false, focusRequest }: Props) {
+export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, history, planMonth, onPostpone, onSkip, onDelete, onPlanNext, onPromote, onClear, onTurnIntoPlan, readOnly = false, focusRequest }: Props) {
   const { t } = useTranslation();
   const { formatDate, formatDateRange } = useFormat();
   const getPlantName = usePlantName();
@@ -117,11 +119,11 @@ export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, plan
         const intercrop = layer === "intercrop";
         const issues = p.status === "cleared"
           ? []
-          : plantingIssues(bed, p, ctx, intercrop ? "intercrop" : "main").filter((i) => !i.cells || i.cells.includes(cellKey));
+          : plantingIssues(bed, p, ctx, intercrop ? "intercrop" : "main", history).filter((i) => !i.cells || i.cells.includes(cellKey));
         return { p, occ, status, issues, intercrop };
       });
     return list.sort((a, b) => (a.occ.start?.getTime() ?? 0) - (b.occ.start?.getTime() ?? 0) || a.p.id.localeCompare(b.p.id));
-  }, [bed, cellKey, ctx]);
+  }, [bed, cellKey, ctx, history]);
 
   // "Plan next crop" follows the latest main planting that still holds the cell (an intercrop does not block ground).
   const predecessor = rows.toReversed().find((r) => r.p.status !== "cleared" && !r.intercrop) ?? null;
@@ -232,6 +234,7 @@ export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, plan
         <PlanNextPicker
           bed={bed}
           ctx={ctx}
+          history={history}
           keys={keys}
           planMonth={planMonth}
           predecessor={predecessor?.p ?? null}
@@ -268,6 +271,7 @@ export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, plan
 interface PickerProps {
   bed: Bed;
   ctx: OccupancyCtx;
+  history?: readonly Bed[];
   keys: string[];
   planMonth: Date;
   predecessor: Planting | null;
@@ -289,7 +293,7 @@ function score(issues: PlantingIssue[], suits: boolean): number {
 }
 
 /** The plant list for "Plan next crop", sorted by rotation fit (§3.2) and suitsEnvironment. */
-function PlanNextPicker({ bed, ctx, keys, planMonth, predecessor, predecessorEnd, blockSize, onlyCell, onOnlyCell, onCancel, onPick }: PickerProps) {
+function PlanNextPicker({ bed, ctx, history, keys, planMonth, predecessor, predecessorEnd, blockSize, onlyCell, onOnlyCell, onCancel, onPick }: PickerProps) {
   const { t } = useTranslation();
   const { formatDate } = useFormat();
   const getPlantName = usePlantName();
@@ -309,12 +313,12 @@ function PlanNextPicker({ bed, ctx, keys, planMonth, predecessor, predecessorEnd
         const probe: Planting = { id: "\u0000candidate", plantId: plant.id, cells: keys, status: "planned", plannedDate: date, updatedAt: EPOCH };
         if (predecessor) probe.successionOf = predecessor.id;
         // Starting on the predecessor's expected end is always a tight handover: the same for every candidate, so no help in choosing.
-        const issues = plantingIssues(bed, probe, ctx).filter((i) => i.type !== "tight");
+        const issues = plantingIssues(bed, probe, ctx, undefined, history).filter((i) => i.type !== "tight");
         const suits = suitsEnvironment(plant, env);
         return { plant, date, issues, suits, score: score(issues, suits), name: getPlantName(plant.id) };
       })
       .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name));
-  }, [plants, bed, keys, planMonth, ctx, predecessor, predecessorEnd, todayIso, env, getPlantName]);
+  }, [plants, bed, keys, planMonth, ctx, history, predecessor, predecessorEnd, todayIso, env, getPlantName]);
 
   const q = search.trim().toLowerCase();
   const shown = q ? candidates.filter((c) => c.name.toLowerCase().includes(q)) : candidates;

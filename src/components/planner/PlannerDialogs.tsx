@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChoiceTiles } from "@/components/ui/ChoiceTiles";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import {
   ArrowLeftRight, ArrowUpDown, ChartColumn, Flame, Grid2x2, Grid3x3, LayoutGrid, Network, Scale, Sprout, SquareDashed, Trash2, Wheat, Zap, type LucideIcon,
 } from "lucide-react";
@@ -15,6 +15,7 @@ import { bedCellCm, defaultSquareCm, GRID_LIMITS, isCellSize, SQUARE_FOOT_CM } f
 import { squarePresetLabel } from "@/lib/format";
 import { defaultFreeCm, FREE_GRID, freeDraftRefusal, isFreeGrid, largestFreeBedM2 } from "@/lib/freeBeds";
 import { allPlantings, bedIntercrops } from "@/lib/layers";
+import { rotationPredecessors } from "@/lib/bedReplaces";
 import { useStore } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { bedToDraft, draftCellCm, draftToBed, usableMetres, type BedDraft, type BedReplacement } from "./bedDraft";
@@ -127,6 +128,8 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
     ? t("planner.free.tooLarge", { size: formatArea(largestFreeBedM2(cm)), cells: formatNumber(GRID_LIMITS.freeBedCells) })
     : freeRefusal === "budget" ? t("planner.free.budget") : null;
   const newName = t("planner.layout.newBedName", { name: draft.name.trim() });
+  // A bed made with "Create a new bed with this grid" continues the old bed's rotation (Bed.replaces).
+  const continues = bed?.replaces ? rotationPredecessors(bed, gardens.find((g) => g.beds.some((b) => b.id === bed.id))?.beds ?? [])[0] : undefined;
 
   if (step === "replace" && bed) {
     return (
@@ -172,6 +175,11 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
     >
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <Input label={t("planner.bedName")} value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder={t("planner.bedNamePlaceholder")} autoFocus />
+        {continues && (
+          <p className="-mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <Trans i18nKey="planner.rotation.continues" values={{ name: continues.name || t("planner.bed") }} components={{ bed: <span className="font-medium text-gray-700 dark:text-gray-300" /> }} />
+          </p>
+        )}
         <ChoiceTiles
           label={t("planner.environment")}
           value={draft.environmentType}

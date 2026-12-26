@@ -497,6 +497,7 @@
     "confirmDeleteBed": "„{{name}}“ mit allen Pflanzen löschen?",
     "confirmDeleteBedHistory_one": "„{{name}}“ mit allen Pflanzen löschen? Die Historie aus {{count}} Saison wird mitgelöscht.",
     "confirmDeleteBedHistory_other": "„{{name}}“ mit allen Pflanzen löschen? Die Historie aus {{count}} Saisons wird mitgelöscht.",
+    "confirmDeleteBedReplaced": "Die Fruchtfolge-Hinweise von „{{name}}“ verlieren sie damit auch.",
     "confirmClearBed": "Alle Kulturen in „{{name}}“ abräumen? Sie bleiben in der Historie des Beets, Pläne bleiben auch.",
     "autoFillDescription": "Füllt die freien Felder von „{{name}}“ mit passenden Pflanzen.",
     "autoFillApply": "Beet füllen",
@@ -533,7 +534,8 @@
       "pair": "{{plant}} ({{season}}) nach {{other}} ({{otherSeason}})",
       "single": "{{plant}} ({{season}})",
       "perennialNote": "Mehrjährige Kulturen bleiben stehen; die Fruchtfolge gilt für die übrigen Kulturen.",
-      "alreadyHappened": "Schon geschehen – für die nächste Saison im Blick behalten."
+      "alreadyHappened": "Schon geschehen – für die nächste Saison im Blick behalten.",
+      "continues": "Setzt die Fruchtfolge von <bed>{{name}}</bed> fort"
     },
     "families": {
       "solanaceae": "Nachtschattengewächse",
@@ -677,7 +679,7 @@
       "free": "Freiform",
       "squaresHint": "Quadratgärtnern: Jedes Feld trägt mehrere Pflanzen einer Kultur.",
       "ownSize": "Dieses Beet behält seine eigene Feldgröße; der Wert aus den Einstellungen gilt hier nicht mehr.",
-      "sizeLocked": "Beete mit Pflanzen oder Verlauf behalten ihre Feldgröße. Ein neues Beet beginnt ohne Verlauf und ohne Fruchtfolge-Hinweise.",
+      "sizeLocked": "Beete mit Pflanzen oder Verlauf behalten ihre Feldgröße. Ein neues Beet beginnt ohne eigenen Verlauf; die Fruchtfolge-Hinweise berücksichtigen weiter, was im alten Beet wuchs.",
       "newBed": "Neues Beet mit diesem Raster anlegen",
       "newBedName": "{{name}} (neues Raster)",
       "newBedPlace": "Platz des alten Beets auf der Karte übernehmen",
@@ -685,7 +687,7 @@
       "oldBedRename": "Name des alten Beets",
       "oldBedHint": "Das alte Beet behält seine Pflanzen und seinen Verlauf. Wird es später gelöscht, ist auch dieser Verlauf weg.",
       "newBedTitle": "Neues Beet mit diesem Raster",
-      "newBedText": "„{{name}}“ wird leer mit dem neuen Raster angelegt. Die Pflanzen bleiben im alten Beet; wachsende Kulturen kannst du von Hand umsetzen.",
+      "newBedText": "„{{name}}“ wird leer mit dem neuen Raster angelegt. Die Pflanzen bleiben im alten Beet; wachsende Kulturen kannst du von Hand umsetzen. Die Fruchtfolge-Hinweise des neuen Beets berücksichtigen weiter, was im alten Beet wuchs.",
       "newBedConfirm": "Beet anlegen",
       "newBedCreated": "„{{name}}“ mit dem neuen Raster angelegt",
       "newBedNotOnMap": "Das neue Beet ist noch nicht auf der Karte: Die Karte hat ihre Größengrenze erreicht.",

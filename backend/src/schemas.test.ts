@@ -63,3 +63,9 @@ test("oversize or malformed fields are rejected", () => {
   }
   assert.equal(TaskPatchSchema.safeParse({ title: "x".repeat(501) }).success, false);
 });
+
+test("the sync snapshot keeps bed fields it does not describe verbatim (Bed.replaces, grid fields)", () => {
+  const bed = { id: "b2", name: "B (new grid)", cells: [], plantings: [], layout: "squares", cellSizeCm: 30, replaces: "b1" };
+  const parsed = SyncPayloadSchema.parse({ gardens: [{ id: "g1", name: "G", beds: [{ id: "b1", name: "B", cells: [], plantings: [] }, bed] }] });
+  assert.deepEqual((parsed.gardens[0].beds as unknown[])[1], bed);
+});

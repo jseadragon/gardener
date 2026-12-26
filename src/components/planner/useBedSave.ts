@@ -27,7 +27,8 @@ interface Options {
  *  - edit: setBedGrid when the layout or the effective cell size changes, then
  *    updateBed with name, type and size (paths read back after setBedGrid,
  *    which may have converted them);
- *  - replace: a new empty bed with the chosen grid (name + suffix), the old bed
+ *  - replace: a new empty bed with the chosen grid (name + suffix) that
+ *    replaces the old one for the rotation hints (`Bed.replaces`), the old bed
  *    optionally renamed, the map place optionally swapped, and one undo that
  *    removes the new bed and puts the old place and name back while the new bed
  *    is still empty.
@@ -60,7 +61,8 @@ export function useBedSave(gardenId: string | null, { pushUndo, guardUndo }: Opt
     const grid = d.layout === "grid" ? {} : { layout: d.layout };
     const name = t("planner.layout.newBedName", { name: d.name.trim() || old.name });
     // The new bed starts empty: nothing is copied, so nothing is converted (§3.6).
-    const bedId = s.addBed(gid, { ...draftToBed({ ...d, name }, cellSizeCm), ...grid, cellSizeCm, x: 0, y: garden.beds.length });
+    // `replaces` links it to the old bed, so the rotation hints keep its history (Q9).
+    const bedId = s.addBed(gid, { ...draftToBed({ ...d, name }, cellSizeCm), ...grid, cellSizeCm, x: 0, y: garden.beds.length, replaces: old.id });
     if (!bedId) return { kind: "failed" };
     const renamed = r.oldName !== old.name;
     if (renamed) s.updateBed(gid, old.id, { name: r.oldName });

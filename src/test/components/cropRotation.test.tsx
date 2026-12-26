@@ -211,6 +211,34 @@ describe("CropRotation across seasons", () => {
   });
 });
 
+describe("CropRotation across a bed replacement (Bed.replaces)", () => {
+  it("the new bed warns because of the old bed's crop, shows its last season and links to the old bed", () => {
+    const g = garden([
+      bed("old", "Old bed", [cleared("tomato", ["0-0", "1-0"], "2025-05-20", "2025-09-30")]),
+      bed("new", "New bed", [planned("pepper", ["0-0"], "2026-06-10")], { replaces: "old", cellSizeCm: 20 }),
+    ]);
+    renderRotation(g, ctx("2026-06-01", 48));
+    const row = bedRow("New bed");
+    expect(row).toHaveAttribute("data-rotation-status", "conflict");
+    const conflicts = within(row).getByRole("list", { name: "Rotation advice for New bed" });
+    expect(within(conflicts).getByText("Bell Pepper (2026) after Tomato (2025)")).toBeInTheDocument();
+    expect(within(conflicts).getByText(/Tomato grew in this bed last season/)).toBeInTheDocument();
+    const link = within(row).getByRole("link", { name: "Old bed" });
+    expect(link.closest("p")).toHaveTextContent("Continues the rotation of Old bed");
+    expect(link).toHaveAttribute("href", "/planner?bed=old");
+    // The old bed keeps its own row, without a link.
+    expect(within(bedRow("Old bed")).queryByText(/Continues the rotation/)).toBeNull();
+  });
+
+  it("a link to a deleted bed is ignored: the new bed reads like any other", () => {
+    const g = garden([bed("new", "New bed", [planned("pepper", ["0-0"], "2026-06-10")], { replaces: "gone" })]);
+    renderRotation(g, ctx("2026-06-01", 48));
+    const row = bedRow("New bed");
+    expect(row).toHaveAttribute("data-rotation-status", "onTrack");
+    expect(within(row).queryByText(/Continues the rotation/)).toBeNull();
+  });
+});
+
 describe("BedTimeline", () => {
   function renderTimeline(b: Bed, c: OccupancyCtx, props: { season?: number; month?: Date | null; defaultOpen?: boolean } = {}) {
     return render(

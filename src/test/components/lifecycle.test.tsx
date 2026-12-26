@@ -273,6 +273,19 @@ describe("Delete bed", () => {
     expect(confirms).toEqual(["Delete “Bed A” with all its plants? Its history from 2 seasons is deleted too."]);
   });
 
+  it("a bed another bed replaces (Bed.replaces): the confirmation adds that its rotation hints lose the history", async () => {
+    const s = useStore.getState();
+    s.setCell(gid, bid, { cellX: 0, cellY: 0, plantId: "radish", plantedDate: "2025-04-01" });
+    s.clearPlanting(gid, bid, bed().plantings[0].id);
+    s.addBed(gid, { name: "Bed A (new grid)", x: 0, y: 1, width: 4, height: 1, environmentType: "outdoor_bed", cellSizeCm: 20, replaces: bid });
+    renderAt(`/planner?bed=${bid}`, <GardenPlanner />);
+    confirmAnswer = false;
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Bed A" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete bed" }));
+    await act(async () => {});
+    expect(confirms).toEqual(["Delete “Bed A” with all its plants? Its history from 1 season is deleted too. The rotation hints of “Bed A (new grid)” lose it too."]);
+  });
+
   it("without history it asks as before", async () => {
     renderAt(`/planner?bed=${bid}`, <GardenPlanner />);
     confirmAnswer = false;
