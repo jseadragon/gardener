@@ -24,7 +24,8 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { useQuickAddRegistration } from "@/components/layout/quickAddContext";
-import { BedDialog, draftToBed, type BedDraft } from "@/components/planner/PlannerDialogs";
+import { saveBedDraft } from "@/components/planner/bedDraftActions";
+import { BedDialog, type BedDraft, type BedSaveOptions } from "@/components/planner/PlannerDialogs";
 import { SiteCanvas, type SiteCanvasApi } from "./SiteCanvas";
 import { StartFromImage, useSiteImageFlows } from "./useSiteImageFlows";
 import { SiteInspector } from "./SiteInspector";
@@ -38,7 +39,6 @@ import type { CanvasBadges } from "./SiteCanvas";
 import { useSensorBadges } from "@/hooks/useSensorBadges";
 import { SensorDetail, type SensorDetailTarget } from "@/components/sensors/SensorDetail";
 import type { SensorBadge } from "@/lib/sensorBadges";
-import { bedCellCm } from "@/lib/plantCounts";
 
 /** `(min-width: 640px)`, the `sm` breakpoint: the toolbar sits on top and the inspector is a side panel. */
 function useWide(): boolean {
@@ -140,10 +140,10 @@ function SiteEditor({ gardenId, picker, gridCellSizeCm }: { gardenId: string; pi
   const plantName = usePlantName();
   const wide = useWide();
   const {
-    gardens, placeBed, addSiteObject, removeSiteObjects, restoreSiteObjects, updateSiteSettings, addBed, updateBed,
+    gardens, placeBed, addSiteObject, removeSiteObjects, restoreSiteObjects, updateSiteSettings,
   } = useStore(useShallow((s) => ({
     gardens: s.gardens, placeBed: s.placeBed, addSiteObject: s.addSiteObject, removeSiteObjects: s.removeSiteObjects,
-    restoreSiteObjects: s.restoreSiteObjects, updateSiteSettings: s.updateSiteSettings, addBed: s.addBed, updateBed: s.updateBed,
+    restoreSiteObjects: s.restoreSiteObjects, updateSiteSettings: s.updateSiteSettings,
   })));
   const garden = gardens.find((g) => g.id === gardenId)!;
   const site = garden.site!;
@@ -294,31 +294,33 @@ function SiteEditor({ gardenId, picker, gridCellSizeCm }: { gardenId: string; pi
     }
   };
 
-  const createBed = (draft: BedDraft) => {
-    const editing = dialogBed;
-    // The bed's own cell size (square and free beds), else the global one.
-    const fields = draftToBed(draft, bedCellCm(editing, gridCellSizeCm));
-    const gid = gardenId;
+  const createBed = (draft: BedDraft, options: BedSaveOptions) => {
+    if (!bedDialog.open) return false;
     const at = centre();
+    const saved = saveBedDraft(gardenId, bedDialog.bedId, draft, options);
+    if (!saved) return false;
     setBedDialog({ open: false });
-    if (bedDialog.open && bedDialog.bedId) {
-      const bedId = bedDialog.bedId;
-      if (!editing) return;
-      updateBed(gid, bedId, {
-        ...fields,
-        paths: (editing.paths ?? []).filter((k) => { const [x, y] = k.split("-").map(Number); return x < fields.width && y < fields.height; }),
-      });
+    if (saved.kind === "edited") {
       toast(t("planner.bedSaved"), "success");
-      return;
+      return true;
     }
-    const bedId = addBed(gid, { ...fields, x: 0, y: garden.beds.length });
-    if (!bedId) return;
-    toast(t("planner.bedCreated", { name: fields.name }), "success");
-    if (placeAtCentre(bedId, at)) {
-      const id = bedObjectId(bedId);
+    if (saved.kind === "replacement") {
+      const restore = () => {
+        if (!saved.undo()) toast(t("planner.undoStale"), "warning");
+      };
+      pushUndo({ label: "bedGrid", undo: restore });
+      toast(t(saved.moveFailed ? "planner.layout.newBedUnplaced" : "planner.bedCreated", { name: saved.name }), saved.moveFailed ? "warning" : "success", {
+        action: { label: t("common.undo"), onClick: guardUndo(restore) },
+      });
+    } else {
+      toast(t("planner.bedCreated", { name: saved.name }), "success");
+    }
+    if (saved.kind === "replacement" ? saved.moved : placeAtCentre(saved.id, at)) {
+      const id = bedObjectId(saved.id);
       url.select(id);
       canvas.current?.focusObject(id, { instant: true });
     }
+    return true;
   };
 
   // A line needs two points: at the point cap it cannot be drawn.
@@ -808,7 +810,8 @@ function SiteEditor({ gardenId, picker, gridCellSizeCm }: { gardenId: string; pi
           key={bedDialog.bedId ?? "new"}
           open
           bed={dialogBed}
-          gridCellSizeCm={bedCellCm(dialogBed, gridCellSizeCm)}
+          gridCellSizeCm={gridCellSizeCm}
+          isPlaced={!!dialogBed && placedIds.has(dialogBed.id)}
           onClose={() => setBedDialog({ open: false })}
           onSave={createBed}
         />

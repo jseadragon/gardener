@@ -82,8 +82,8 @@ export function ImportPage() {
   const navigate = useNavigate();
   const plantMap = usePlantMap();
   const getPlantName = usePlantName();
-  const { addGarden, addBed, setCell, setActiveGarden } = useStore(
-    useShallow((s) => ({ addGarden: s.addGarden, addBed: s.addBed, setCell: s.setCell, setActiveGarden: s.setActiveGarden })),
+  const { addGarden, addBed, setBedPlantings, setActiveGarden } = useStore(
+    useShallow((s) => ({ addGarden: s.addGarden, addBed: s.addBed, setBedPlantings: s.setBedPlantings, setActiveGarden: s.setActiveGarden })),
   );
 
   const encoded = searchParams.get("t");
@@ -149,13 +149,13 @@ export function ImportPage() {
   const plantingsText = t("importPage.plantings", { count: plantings });
 
   const handleImport = () => {
-    const gardenId = importTemplateToStore(
-      template,
-      () => addGarden(finalName),
-      (gid, bed) => addBed(gid, { ...bed, environmentType: bed.environmentType as "outdoor_bed" }),
-      setCell,
-      useStore.getState,
-    );
+    const gardenId = importTemplateToStore(template, {
+      addGarden: () => addGarden(finalName),
+      addBed,
+      setBedPlantings,
+      getState: useStore.getState,
+      plantMap,
+    });
     setActiveGarden(gardenId);
     toast(t("importPage.done", { name: finalName }), "success");
     const refused = template.beds.filter(isLinkBedTooLarge).length;

@@ -1,12 +1,13 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Sun, Droplets, Ruler, Check, TriangleAlert, CalendarDays } from "lucide-react";
+import { Sun, Droplets, Ruler, Grid2x2, Check, TriangleAlert, CalendarDays } from "lucide-react";
 import { addWeeks } from "date-fns";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import type { Plant } from "@/types/plant";
 import { usePlantMap } from "@/hooks/usePlants";
 import { usePlantName } from "@/hooks/usePlantName";
 import { useFormat } from "@/hooks/useFormat";
+import { defaultPerSquare } from "@/lib/plantCounts";
 import { toDate } from "@/lib/format";
 import { useStore } from "@/store";
 import { useShallow } from "zustand/react/shallow";
@@ -16,13 +17,14 @@ interface Props {
   plant: Plant;
   /** Weeks of frost protection of the bed (greenhouse etc.) — shifts dates earlier. */
   frostProtectionWeeks?: number;
+  squareSizeCm?: number;
 }
 
 /**
  * Compact plant facts for the planner side panel: needs, dates for this
  * season (already shifted for the bed's frost protection) and neighbours.
  */
-export const PlantInfoPanel = memo(function PlantInfoPanel({ plant, frostProtectionWeeks = 0 }: Props) {
+export const PlantInfoPanel = memo(function PlantInfoPanel({ plant, frostProtectionWeeks = 0, squareSizeCm }: Props) {
   const { t } = useTranslation();
   const plantMap = usePlantMap();
   const getPlantName = usePlantName();
@@ -46,6 +48,10 @@ export const PlantInfoPanel = memo(function PlantInfoPanel({ plant, frostProtect
     { icon: Droplets, text: t(`plants.water.${plant.waterNeed}`) },
     { icon: Ruler, text: t("planner.spacing", { value: formatLength(plant.spacingCm) }) },
   ];
+
+  if (squareSizeCm !== undefined) {
+    facts.push({ icon: Grid2x2, text: t("planner.perSquareFact", { perSquare: formatNumber(defaultPerSquare(plant, squareSizeCm)) }) });
+  }
 
   const neighbourChips = (ids: string[], good: boolean) => (
     <ul className="flex flex-wrap gap-1.5">

@@ -160,6 +160,12 @@ export function plantsInPlanting(p: Planting, plant: Plant | undefined, bed: Cou
   return plantsOnKeys(p, p.cells.length, plant, bed, gridCellSizeCm);
 }
 
+/** Exact density for a planting shown on the square grid, before display rounding. */
+export function squareDensity(p: Planting, plant: Plant | undefined, bed: CountBed, gridCellSizeCm: number): number {
+  const count = effectiveCount(p);
+  return count ? count.plants / count.cells : plantsInPlanting(p, plant, bed, gridCellSizeCm) / Math.max(1, p.cells.length);
+}
+
 /**
  * A count for `total` plants on the planting's current keys, or no count when
  * `total` is null or equals the default (a count is stored only when the user

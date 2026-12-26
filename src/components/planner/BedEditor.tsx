@@ -335,6 +335,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
         ) : (
           <EditableBedGrid
             bed={bed}
+            gridCellSizeCm={gridCellSizeCm}
             plantMap={plantMap}
             getPlantName={getPlantName}
             mode={mode}

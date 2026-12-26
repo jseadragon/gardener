@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { plantsOnRows } from "@/lib/plantCounts";
 import { bedForecastKg } from "@/lib/metrics";
 import { useTranslation } from "react-i18next";
 import type { Bed } from "@/types/garden";
@@ -20,7 +21,7 @@ interface Props {
 /** Bed key figures: occupancy, species, forecast yield, neighbour pairs. */
 export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, companionPairs, conflictPairs, className = "" }: Props) {
   const { t } = useTranslation();
-  const { formatPercent, formatWeight } = useFormat();
+  const { formatNumber, formatPercent, formatWeight } = useFormat();
 
   const stats = useMemo(() => {
     const paths = new Set(bed.paths ?? []).size;
@@ -29,12 +30,13 @@ export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, 
     const yieldKg = bedForecastKg(bed, plantMap, gridCellSizeCm);
     const species = new Set<string>();
     for (const cell of bed.cells) if (plantMap.has(cell.plantId)) species.add(cell.plantId);
-    return { occupancy: bed.cells.length / usable, species: species.size, yieldGrams: yieldKg * 1000 };
+    const plants = bed.layout === "squares" ? plantsOnRows(bed, plantMap, gridCellSizeCm) : null;
+    return { occupancy: bed.cells.length / usable, species: species.size, plants, yieldGrams: yieldKg * 1000 };
   }, [bed, plantMap, gridCellSizeCm]);
 
   const items = [
     { label: t("bedStats.occupancy"), value: formatPercent(stats.occupancy) },
-    { label: t("bedStats.species"), value: String(stats.species) },
+    { label: t(stats.plants === null ? "bedStats.species" : "bedStats.plantTotal"), value: formatNumber(stats.plants ?? stats.species) },
     { label: t("bedStats.forecast"), value: `~${formatWeight(stats.yieldGrams)}` },
     {
       label: t("bedStats.neighbours"),

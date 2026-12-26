@@ -1,9 +1,10 @@
 import { memo, useState, type ReactNode } from "react";
+import { bedCellCm } from "@/lib/plantCounts";
 import { LIMITS } from "@/lib/plantings";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Apple, Bug, ChevronDown, ChevronUp, NotebookPen, Plus, Trash2, X, TriangleAlert } from "lucide-react";
-import type { Bed, CellPlanting } from "@/types/garden";
+import type { Bed, CellPlanting, Planting } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import type { OpenAddState } from "@/hooks/useOpenAddOnNavigate";
 import { usePlantName } from "@/hooks/usePlantName";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Textarea } from "@/components/ui/Textarea";
+import { SquarePlantCount } from "./SquarePlantCount";
 import { PlantInfoPanel } from "./PlantInfoPanel";
 import { varietyPlaceholder } from "@/data/varietyExamples";
 
@@ -25,6 +27,9 @@ interface Props {
   /** What the cell shows (growing now, or the planting of the viewed month); absent for an empty cell with plans. */
   cell?: CellPlanting;
   plant?: Plant;
+  planting?: Planting;
+  gridCellSizeCm?: number;
+  readOnly?: boolean;
   /** The shown crop is growing: harvest/problem/note links and the edit fields apply. */
   editable?: boolean;
   /** The cell's timeline (CellTimeline). */
@@ -55,7 +60,7 @@ export const CellInspector = memo(function CellInspector(props: Props) {
 });
 
 /** A planned, past or empty cell: header, the timeline, the plant facts. */
-function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false }: Props) {
+function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false, gardenId, planting, gridCellSizeCm, readOnly }: Props) {
   const { t } = useTranslation();
   const getPlantName = usePlantName();
   const name = plant ? getPlantName(plant.id) : t("planner.plan.cellTitle");
@@ -78,6 +83,9 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
         </div>
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
       </div>}
+      {bed.layout === "squares" && plant && planting?.status === "planned" && !readOnly && gridCellSizeCm !== undefined && (
+        <SquarePlantCount gardenId={gardenId} bed={bed} planting={planting} plant={plant} cellKey={`${cellX}-${cellY}`} gridCellSizeCm={gridCellSizeCm} />
+      )}
       {timeline}
       {plant && (
         <details className="group rounded-lg border border-gray-200 dark:border-white/10">
@@ -86,7 +94,11 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
             <ChevronDown size={16} aria-hidden="true" className="text-gray-500 transition-transform group-open:rotate-180" />
           </summary>
           <div className="border-t border-gray-200 p-3 dark:border-white/10">
-            <PlantInfoPanel plant={plant} frostProtectionWeeks={frostProtectionWeeks} />
+            <PlantInfoPanel
+            plant={plant}
+            frostProtectionWeeks={frostProtectionWeeks}
+            squareSizeCm={bed.layout === "squares" && gridCellSizeCm !== undefined ? bedCellCm(bed, gridCellSizeCm) : undefined}
+          />
           </div>
         </details>
       )}
@@ -95,7 +107,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
 }
 
 function GrowingInspector({
-  gardenId, bed, cell, plant, timeline, frostProtectionWeeks, conflictPartners, onClose, onPlantMore, onRemove, onUpdate, hideHeader = false, compact = false, onExpand,
+  gardenId, bed, cell, plant, planting, gridCellSizeCm, readOnly, timeline, frostProtectionWeeks, conflictPartners, onClose, onPlantMore, onRemove, onUpdate, hideHeader = false, compact = false, onExpand,
 }: Props & { cell: CellPlanting; plant: Plant }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -179,6 +191,9 @@ function GrowingInspector({
         </button>
       ) : <>
       <div className="space-y-3">
+        {bed.layout === "squares" && planting && !readOnly && gridCellSizeCm !== undefined && (
+          <SquarePlantCount gardenId={gardenId} bed={bed} planting={planting} plant={plant} cellKey={`${cell.cellX}-${cell.cellY}`} gridCellSizeCm={gridCellSizeCm} />
+        )}
         <Input
           label={t("planner.variety")}
           value={cell.variety ?? ""}
@@ -202,7 +217,11 @@ function GrowingInspector({
           <ChevronDown size={16} aria-hidden="true" className="text-gray-500 transition-transform group-open:rotate-180" />
         </summary>
         <div className="border-t border-gray-200 p-3 dark:border-white/10">
-          <PlantInfoPanel plant={plant} frostProtectionWeeks={frostProtectionWeeks} />
+          <PlantInfoPanel
+            plant={plant}
+            frostProtectionWeeks={frostProtectionWeeks}
+            squareSizeCm={bed.layout === "squares" && gridCellSizeCm !== undefined ? bedCellCm(bed, gridCellSizeCm) : undefined}
+          />
         </div>
       </details>
 

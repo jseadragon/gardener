@@ -7,7 +7,7 @@ import {
   resolveDoubleClaims, sameFields, sanitizeBedGrid, sanitizeCells, splitPlanting, withPlantings, type CropFields,
 } from "@/lib/plantings";
 import {
-  bedCellCm, bedLayout, centreKeys, freeBedRefusal, isGrownAs, metresToCells, sanitizeCellSize, withCount, type FreeBedRefusal,
+  bedCellCm, bedLayout, centreKeys, freeBedRefusal, GRID_LIMITS, isGrownAs, metresToCells, sanitizeCellSize, withCount, type FreeBedRefusal,
 } from "@/lib/plantCounts";
 import { plantMapOf } from "@/lib/plantCatalog";
 import { DEFAULT_METRIC_GRID_CM } from "./settingsSlice";
@@ -36,6 +36,8 @@ export interface NewPlan {
  * stored as a density over the current keys (lib/plantCounts.ts withCount).
  */
 export type PlantingUpdate = Partial<Pick<Planting, "variety" | "notes" | "plannedDate" | "method">> & { count?: number | null };
+
+export type SquareCountScope = "planting" | "perSquare" | "square";
 
 /** The grid a bed gets from setBedGrid (design plant-counts §3.6). */
 export interface BedGridUpdate {
@@ -130,6 +132,8 @@ export interface GardenSlice {
   addPlanting: (gardenId: string, bedId: string, plan: NewPlan, opts?: { extend?: string }) => string | null;
   /** Edits a planting's fields; plannedDate only on plans. undefined clears variety/notes/method. */
   updatePlanting: (gardenId: string, bedId: string, id: string, updates: PlantingUpdate) => void;
+  /** Sets a whole-planting total, a uniform density, or the count of just one square. */
+  setSquarePlantCount: (gardenId: string, bedId: string, id: string, key: string, amount: number, scope: SquareCountScope) => void;
   /** Deletes a planting; plantings that followed it take over its predecessor. */
   deletePlanting: (gardenId: string, bedId: string, id: string) => void;
   /** Moves a plan by `days` (default one week). */
@@ -646,6 +650,32 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         }
         const plantings = [...b.plantings];
         plantings[index] = edited;
+        return withPlantings(b, plantings);
+      }),
+
+    setSquarePlantCount: (gardenId, bedId, id, key, amount, scope) =>
+      updateBedIn(gardenId, bedId, (b, _g, now) => {
+        if (bedLayout(b) !== "squares" || !Number.isInteger(amount) || amount < 1) return b;
+        const index = b.plantings.findIndex((p) => p.id === id);
+        const owner = b.plantings[index];
+        if (!owner || owner.status === "cleared" || !owner.cells.includes(key)) return b;
+        const total = scope === "perSquare" ? amount * owner.cells.length : amount;
+        if (total > GRID_LIMITS.countPlants) return b;
+        const state = get();
+        const plant = plantMapOf(state.customPlants ?? []).get(owner.plantId);
+        const cm = state.gridCellSizeCm ?? DEFAULT_METRIC_GRID_CM;
+        const plantings = [...b.plantings];
+        if (scope === "square" && owner.cells.length > 1) {
+          const { kept, split } = splitPlanting(owner, [key], newPlantingId(), now);
+          if (!kept || !split) return b;
+          const edited = withCount(split, amount, plant, b, cm);
+          if (owner.cells[0] === key) plantings.splice(index, 1, edited, kept);
+          else plantings.splice(index, 1, kept, edited);
+        } else {
+          const edited = withCount(owner, total, plant, b, cm);
+          if (edited === owner) return b;
+          plantings[index] = { ...edited, updatedAt: now };
+        }
         return withPlantings(b, plantings);
       }),
 

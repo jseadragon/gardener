@@ -2,7 +2,7 @@ import type { StateCreator } from "zustand";
 import type { Garden } from "@/types/garden";
 import type { NewSiteObject, SiteImage, SiteLayer, SiteObject, SiteObjectPatch, SitePoint } from "@/types/site";
 import {
-  bedObjectId, buildSiteObject, clampCoord, cloneSite, DEFAULT_Z, exceedsLimits, initialSite, newSiteObjectId, normalizeDeg,
+  bedObjectId, buildSiteObject, centreOf, clampCoord, cloneSite, DEFAULT_Z, exceedsLimits, initialSite, newSiteObjectId, normalizeDeg,
   sanitizeSiteImage, sanitizeSiteSettings, withTombstones,
 } from "@/lib/site";
 
@@ -45,6 +45,7 @@ export interface SiteSlice {
   restoreSiteObjects: (gardenId: string, objects: SiteObject[], dropIds?: string[]) => void;
   /** Places a bed (id so-bed-<bedId>) or moves its placement. False when refused or the bed does not exist. */
   placeBed: (gardenId: string, bedId: string, at: SitePoint) => boolean;
+  swapBedPlacement: (gardenId: string, oldBedId: string, newBedId: string) => boolean;
   updateSiteSettings: (gardenId: string, patch: Partial<Pick<SiteLayer, "northDeg" | "snapStepCm" | "snap" | "boundsCm">>) => void;
   /** Sets, replaces or clears (null) the image; false when the record is invalid. */
   setSiteImage: (gardenId: string, image: SiteImage | null) => boolean;
@@ -250,6 +251,25 @@ export const createSiteSlice: StateCreator<SliceState, [], [], SiteSlice> = (set
         }
         const placed: SiteObject = { id, kind: "bed", bedId, x, y, rotationDeg: 0, z: DEFAULT_Z.bed, updatedAt: now };
         const after: SiteLayer = { ...site, objects: [...site.objects, placed] };
+        return exceedsLimits(site, after, gardens) ? false : after;
+      }),
+
+    swapBedPlacement: (gardenId, oldBedId, newBedId) =>
+      editSite(gardenId, (site, garden, now, _ms, gardens) => {
+        const oldId = bedObjectId(oldBedId);
+        const id = bedObjectId(newBedId);
+        const old = site.objects.find((o) => o.id === oldId && o.kind === "bed");
+        if (old?.kind !== "bed" || !garden.beds.some((b) => b.id === newBedId) || site.objects.some((o) => o.id === id)) return false;
+
+        const ctx = { beds: new Map(garden.beds.map((b) => [b.id, b])), gridCellSizeCm: get().gridCellSizeCm ?? 30 };
+        const [cx, cy] = centreOf(old, ctx);
+        const placed = { ...old, id, bedId: newBedId, x: 0, y: 0, updatedAt: now };
+        const [dx, dy] = centreOf(placed, ctx);
+        placed.x = clampCoord(cx - dx);
+        placed.y = clampCoord(cy - dy);
+        const after = { ...site, objects: site.objects.map((o) => o === old ? placed : o) };
+        const tombs = withTombstones(site.removed, [oldId], now);
+        if (tombs) after.removed = tombs;
         return exceedsLimits(site, after, gardens) ? false : after;
       }),
 

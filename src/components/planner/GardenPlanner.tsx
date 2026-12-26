@@ -54,7 +54,8 @@ import { useCellTimeInfo } from "./useCellTimeInfo";
 import { usePlanActions } from "./usePlanActions";
 import { PlanningTimeBar, PlanModeBanner } from "./PlanningTimeBar";
 import { formatAt, gardenSeasons, isPastMonth, monthRange, parseAt, seasonOpeningMonth, stepMonth } from "./planTime";
-import { AutoFillDialog, BedDialog, draftToBed, type BedDraft } from "./PlannerDialogs";
+import { AutoFillDialog, BedDialog, type BedDraft, type BedSaveOptions } from "./PlannerDialogs";
+import { saveBedDraft } from "./bedDraftActions";
 import { EndSeasonDialog } from "./EndSeasonDialog";
 import { SeasonsList } from "./SeasonsList";
 import { useTransientFeedback } from "./useTransientFeedback";
@@ -71,12 +72,12 @@ export function GardenPlanner() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
-    gardens, storedActiveGardenId, addGarden, setActiveGarden, addBed, updateBed, deleteBed, deleteGarden,
+    gardens, storedActiveGardenId, addGarden, setActiveGarden, updateBed, deleteBed, deleteGarden,
     setCell, updateCell, removeCell, togglePath, seasonArchives, gridCellSizeCm, lastFrostDate,
     duplicateGarden, duplicateBed, restoreBed, restoreGarden, setBedPlantings, clearBed, endSeason, replaceGarden, canCloneSite,
   } = useStore(useShallow((s) => ({
     gardens: s.gardens, storedActiveGardenId: s.activeGardenId, addGarden: s.addGarden, setActiveGarden: s.setActiveGarden,
-    addBed: s.addBed, updateBed: s.updateBed, deleteBed: s.deleteBed, deleteGarden: s.deleteGarden, setCell: s.setCell,
+    updateBed: s.updateBed, deleteBed: s.deleteBed, deleteGarden: s.deleteGarden, setCell: s.setCell,
     updateCell: s.updateCell, removeCell: s.removeCell, togglePath: s.togglePath,
     seasonArchives: s.seasonArchives, gridCellSizeCm: s.gridCellSizeCm, lastFrostDate: s.lastFrostDate,
     duplicateGarden: s.duplicateGarden, duplicateBed: s.duplicateBed, restoreBed: s.restoreBed, restoreGarden: s.restoreGarden,
@@ -555,26 +556,28 @@ export function GardenPlanner() {
     });
   };
 
-  const handleSaveBed = (draft: BedDraft) => {
-    if (!activeGardenId || !bedDialog.open) return;
-    const editing = bedDialog.bedId ? findBed(bedDialog.bedId) : undefined;
-    // The bed's own cell size (square and free beds), else the global one.
-    const fields = draftToBed(draft, bedCellCm(editing, gridCellSizeCm));
-    if (editing) {
-      const inside = (x: number, y: number) => x < fields.width && y < fields.height;
-      // Crops and plans outside the new size are dropped by updateBed (fitToBed); history keeps them.
-      updateBed(activeGardenId, editing.id, {
-        ...fields,
-        paths: (editing.paths ?? []).filter((k) => { const [x, y] = k.split("-").map(Number); return inside(x, y); }),
-      });
-      toast(t("planner.bedSaved"), "success");
-    } else {
-      addBed(activeGardenId, { ...fields, x: 0, y: activeGarden?.beds.length ?? 0 });
-      const created = useStore.getState().gardens.find((g) => g.id === activeGardenId)?.beds.at(-1);
-      toast(t("planner.bedCreated", { name: fields.name }), "success");
-      if (created) openBedById(created.id);
-    }
+  const handleSaveBed = (draft: BedDraft, options: BedSaveOptions) => {
+    if (!activeGardenId || !bedDialog.open) return false;
+    const saved = saveBedDraft(activeGardenId, bedDialog.bedId, draft, options);
+    if (!saved) return false;
     setBedDialog({ open: false });
+    if (saved.kind === "edited") {
+      toast(t("planner.bedSaved"), "success");
+      return true;
+    }
+    openBedById(saved.id);
+    if (saved.kind === "replacement") {
+      const restore = () => {
+        if (!saved.undo()) toast(t("planner.undoStale"), "warning");
+      };
+      pushUndo({ label: "bedGrid", undo: restore });
+      toast(t(saved.moveFailed ? "planner.layout.newBedUnplaced" : "planner.bedCreated", { name: saved.name }), saved.moveFailed ? "warning" : "success", {
+        action: { label: t("common.undo"), onClick: guardUndo(restore) },
+      });
+    } else {
+      toast(t("planner.bedCreated", { name: saved.name }), "success");
+    }
+    return true;
   };
 
   // --- Garden actions ------------------------------------------------------
@@ -771,6 +774,9 @@ export function GardenPlanner() {
         cellY={inspectedPos[1]}
         cell={inspectedCell}
         plant={inspectedPlant}
+        planting={inspectedPlanting}
+        gridCellSizeCm={gridCellSizeCm}
+        readOnly={pastView}
         editable={inspectedEditable}
         timeline={
           <CellTimeline
@@ -1076,7 +1082,8 @@ export function GardenPlanner() {
           key={bedDialog.open ? bedDialog.bedId ?? "new" : "closed"}
           open={bedDialog.open}
           bed={editingBed}
-          gridCellSizeCm={bedCellCm(editingBed, gridCellSizeCm)}
+          gridCellSizeCm={gridCellSizeCm}
+          isPlaced={!!editingBed && placedOnMap.has(editingBed.id)}
           onClose={() => setBedDialog({ open: false })}
           onSave={handleSaveBed}
           onDelete={(bed) => void handleDeleteBed(bed.id)}

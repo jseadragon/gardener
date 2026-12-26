@@ -634,7 +634,7 @@ describe("shared links (§9)", () => {
       { name: "Broken", w: Number.NaN, h: 2, env: "outdoor_bed", cells: [] as Array<[number, number, string]> },
       { name: "Text", w: "4" as unknown as number, h: 2, env: "outdoor_bed", cells: [] as Array<[number, number, string]> },
     ] };
-    const gid = importTemplateToStore(template, store.getState().addGarden, (g, b) => { store.getState().addBed(g, b as never); }, store.getState().setCell, store.getState);
+    const gid = importTemplateToStore(template, { ...store.getState(), getState: store.getState });
     const beds = store.getState().gardens.find((g) => g.id === gid)!.beds;
     // Huge is too large; a bed whose size is not a number is left out; a zero side becomes one cell.
     expect(beds.map((b) => b.name)).toEqual(["Fine", "Flat"]);

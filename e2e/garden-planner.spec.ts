@@ -117,6 +117,58 @@ test("planner: choose a plant, place it, then inspect the cell", async ({ page }
   await expect(page.getByRole("button", { name: /Log harvest/ })).toBeVisible();
 });
 
+test("square-foot bed records counts per square and keeps the old bed when the grid is locked", async ({ page }) => {
+  await page.goto("/#/settings");
+  await page.getByRole("radio", { name: "Imperial (US)" }).click();
+  await page.goto("/#/planner");
+  await page.getByRole("button", { name: /Add bed/i }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill("Carrot bed");
+  await dialog.getByRole("radio", { name: "Square grid" }).click();
+  await expect(dialog.getByRole("radio", { name: "Square-foot gardening" })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByText(/4 × 8 squares.*12\sin/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+
+  const palette = page.locator("aside");
+  await palette.getByPlaceholder("Search plants…").fill("carrot");
+  await palette.getByRole("button", { name: /^Carrot/ }).first().click();
+  const first = page.locator('[data-bed-grid] [data-x="0"][data-y="0"]');
+  const second = page.locator('[data-bed-grid] [data-x="1"][data-y="0"]');
+  await first.click();
+  await second.click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(first).toHaveAccessibleName(/Carrot, 16 plants/);
+  await first.click();
+  const inspector = page.getByRole("region", { name: "Planting: Carrot" });
+  const count = inspector.getByRole("textbox", { name: "Plants per square" });
+  await expect(count).toHaveValue("16");
+  await inspector.getByRole("checkbox", { name: "This square only" }).check();
+  await count.fill("9");
+  await count.press("Enter");
+  await expect(first).toHaveAccessibleName(/Carrot, 9 plants/);
+  await expect(second).toHaveAccessibleName(/Carrot, 16 plants/);
+  const stats = page.locator("dl").filter({ has: page.getByText("Occupancy", { exact: true }) });
+  await expect(stats.getByText("25", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(first).toHaveAccessibleName(/Carrot, 9 plants/);
+  await page.getByRole("button", { name: "Garden actions" }).click();
+  await page.getByRole("menuitem", { name: "Print bed layout" }).click();
+  const print = page.locator("#print-bed-layout");
+  await expect(print.getByText("9", { exact: true })).toBeVisible();
+  await expect(print.getByText("16", { exact: true })).toBeVisible();
+  await print.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("button", { name: "Actions for Carrot bed" }).click();
+  await page.getByRole("menuitem", { name: "Edit bed" }).click();
+  await dialog.getByRole("radio", { name: "Custom" }).click();
+  await dialog.getByRole("button", { name: /40\scm/ }).click();
+  await expect(dialog.getByLabel("Square size (in)", { exact: true })).toHaveValue("15.748");
+  await dialog.getByRole("button", { name: "Create a new bed with this grid" }).click();
+  await expect(page.getByRole("heading", { name: "Carrot bed (new grid)" })).toBeVisible();
+  await expect(page.locator("[data-bed-grid] [data-planted]")).toHaveCount(0);
+});
+
 test("planner: the bed does not move when placing starts or feedback appears", async ({ page }) => {
   await page.getByRole("link", { name: /Garden Planner|Planner/i }).first().click();
   await page.getByRole("button", { name: /Add bed/i }).first().click();

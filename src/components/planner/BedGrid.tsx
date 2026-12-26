@@ -7,6 +7,8 @@ import type { CellStatus } from "@/lib/occupancy";
 import type { Plant } from "@/types/plant";
 import type { CellConflict, CellSide } from "@/lib/placementValidation";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
+import { squareDensity } from "@/lib/plantCounts";
+import { useFormat } from "@/hooks/useFormat";
 import { cn } from "@/lib/cn";
 import { familyColors, familyOf } from "@/data/plantFamilies";
 
@@ -69,6 +71,7 @@ interface CellProps {
   y: number;
   plant?: Plant;
   label: string;
+  countBadge?: string;
   title: string;
   hasNotes: boolean;
   isPath: boolean;
@@ -86,7 +89,7 @@ interface CellProps {
 }
 
 const PlannerCell = memo(function PlannerCell({
-  bedId, x, y, plant, label, title, hasNotes, isPath, mode, hint, conflict, selected, cellSize, iconSize, onActivate,
+  bedId, x, y, plant, label, countBadge, title, hasNotes, isPath, mode, hint, conflict, selected, cellSize, iconSize, onActivate,
   status, ghost, timeWarning, handover,
 }: CellProps) {
   const { setNodeRef, isOver } = useDroppable({ id: `cell-${bedId}-${x}-${y}`, data: { bedId, x, y } });
@@ -142,6 +145,11 @@ const PlannerCell = memo(function PlannerCell({
           <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={iconSize} />
         </span>
       )}
+      {countBadge && cellSize >= 44 && (
+        <span aria-hidden="true" className="absolute bottom-0.5 left-1/2 max-w-full -translate-x-1/2 truncate rounded bg-white/95 px-0.5 text-[11px] leading-none font-semibold tabular-nums text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+          {countBadge}
+        </span>
+      )}
       {showGhost && (
         <span className="flex opacity-35">
           <PlantIconDisplay plantId={ghost.id} emoji={ghost.icon} size={Math.round(iconSize * 0.85)} />
@@ -176,6 +184,7 @@ const PlannerCell = memo(function PlannerCell({
 
 interface EditableGridProps {
   bed: Bed;
+  gridCellSizeCm: number;
   plantMap: Map<string, Plant>;
   getPlantName: (id: string) => string;
   mode: GridMode;
@@ -219,8 +228,9 @@ export function heightBoundBedWidth(cols: number, rows: number): number {
 }
 
 /** The bed grid in the editor: every cell is a button and a drop target. */
-export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, getPlantName, mode, hints, conflicts, selectedKey, zoom, onActivate, timeInfo }: EditableGridProps) {
+export const EditableBedGrid = memo(function EditableBedGrid({ bed, gridCellSizeCm, plantMap, getPlantName, mode, hints, conflicts, selectedKey, zoom, onActivate, timeInfo }: EditableGridProps) {
   const { t } = useTranslation();
+  const { formatNumber } = useFormat();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // Read once: a later viewport height change (address bar, keyboard) must not resize the bed under the finger.
@@ -241,6 +251,8 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
   const byKey = useMemo(() => new Map(bed.cells.map((c) => [`${c.cellX}-${c.cellY}`, c])), [bed.cells]);
   const paths = useMemo(() => new Set(bed.paths ?? []), [bed.paths]);
 
+  const plantings = useMemo(() => new Map((bed.layout === "squares" ? bed.plantings : []).map((p) => [p.id, p])), [bed.layout, bed.plantings]);
+
   const cells = [];
   for (let y = 0; y < bed.height; y++) {
     for (let x = 0; x < bed.width; x++) {
@@ -253,20 +265,27 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
       const ghost = !plant && info?.ghostPlantId ? plantMap.get(info.ghostPlantId) : undefined;
       const pos = t("planner.cellPosition", { row: y + 1, col: x + 1 });
       const name = plant ? getPlantName(plant.id) : "";
+      const planting = cell?.plantingId ? plantings.get(cell.plantingId) : undefined;
+      const count = planting ? squareDensity(planting, plant, bed, gridCellSizeCm) : undefined;
+      const whole = count !== undefined && Number.isInteger(count);
+      const shown = count === undefined ? undefined : formatNumber(count, { maximumFractionDigits: count < 0.1 ? 6 : 1 });
+      const countText = shown === undefined ? undefined : whole
+        ? t("planner.squarePlants", { count, plants: shown })
+        : t("planner.perSquareCaption", { perSquare: shown });
       const conflictText = conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : "";
       // "Lettuce, planned from 12 Aug, overlaps radish by 6 days, row 1, column 2"
       const timeParts = info ? [info.statusText, info.issueText, info.alsoText] : [];
       const label = isPath
         ? `${t("planner.path")}, ${pos}`
         : plant
-          ? [name, cell?.variety, ...timeParts, pos, conflictText].filter(Boolean).join(", ")
+          ? [name, cell?.variety, countText, ...timeParts, pos, conflictText].filter(Boolean).join(", ")
           : ghost
             ? [t("planner.emptyCell", { position: pos }), getPlantName(ghost.id), ...timeParts].filter(Boolean).join(", ")
             : t("planner.emptyCell", { position: pos });
       const title = isPath
         ? t("planner.path")
         : plant
-          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), ...timeParts, conflictText, cell?.notes ?? ""].filter(Boolean).join("\n")
+          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), countText, ...timeParts, conflictText, cell?.notes ?? ""].filter(Boolean).join("\n")
           : ghost
             ? [pos, getPlantName(ghost.id), ...timeParts].filter(Boolean).join("\n")
             : pos;
@@ -278,6 +297,7 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
           y={y}
           plant={plant}
           label={label}
+          countBadge={shown === undefined || whole ? shown : `≈${shown}`}
           title={title}
           hasNotes={!!cell?.notes}
           isPath={isPath}

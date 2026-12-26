@@ -4,8 +4,8 @@ import { Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { useFormat } from "@/hooks/useFormat";
-import type { Garden } from "@/types/garden";
-import { bedCellCm } from "@/lib/plantCounts";
+import type { CellPlanting, Garden } from "@/types/garden";
+import { bedCellCm, squareDensity } from "@/lib/plantCounts";
 import type { Plant } from "@/types/plant";
 import { useToday } from "@/hooks/useToday";
 
@@ -21,7 +21,7 @@ interface PrintBedLayoutProps {
 export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, getPlantName }: PrintBedLayoutProps) {
   const now = useToday();
   const { t } = useTranslation();
-  const { formatDate, formatDimensions } = useFormat();
+  const { formatDate, formatDimensions, formatNumber } = useFormat();
 
   const plantMap = useMemo(() => {
     const map = new Map<string, Plant>();
@@ -92,9 +92,10 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
             for (const cell of bed.cells) bedPlantIds.add(cell.plantId);
 
             // Build cell lookup
-            const cellMap = new Map<string, string>();
+            const cellMap = new Map<string, CellPlanting>();
+            const plantings = new Map((bed.layout === "squares" ? bed.plantings : []).map((p) => [p.id, p]));
             for (const cell of bed.cells) {
-              cellMap.set(`${cell.cellX}-${cell.cellY}`, cell.plantId);
+              cellMap.set(`${cell.cellX}-${cell.cellY}`, cell);
             }
 
             return (
@@ -116,8 +117,10 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                       {Array.from({ length: bed.width }, (_, x) => {
                         const key = `${x}-${y}`;
                         const isPath = pathSet.has(key);
-                        const plantId = cellMap.get(key);
-                        const plant = plantId ? plantMap.get(plantId) : undefined;
+                        const cell = cellMap.get(key);
+                        const plant = cell ? plantMap.get(cell.plantId) : undefined;
+                        const planting = cell?.plantingId ? plantings.get(cell.plantingId) : undefined;
+                        const count = planting ? squareDensity(planting, plant, bed, gridCellSizeCm) : undefined;
 
                         return (
                           <div
@@ -134,7 +137,10 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                             {isPath ? (
                               <span className="text-[11px] text-gray-500" aria-label={t("planner.path")}>{"///"}</span>
                             ) : plant ? (
-                              <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
+                              <>
+                                <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
+                                {count !== undefined && <span className="text-xs tabular-nums text-gray-900 print:text-black">{Number.isInteger(count) ? "" : "≈"}{formatNumber(count, { maximumFractionDigits: count < 0.1 ? 6 : 1 })}</span>}
+                              </>
                             ) : null}
                           </div>
                         );
