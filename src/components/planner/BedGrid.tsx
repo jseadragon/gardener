@@ -9,6 +9,8 @@ import type { CellConflict, CellSide } from "@/lib/placementValidation";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { cn } from "@/lib/cn";
 import { familyColors, familyOf } from "@/data/plantFamilies";
+import { useFormat } from "@/hooks/useFormat";
+import { bedLayout, DEFAULT_METRIC_GRID_CM, plantsPerKey } from "@/lib/plantCounts";
 
 /**
  * Cell tint = the crop's family (same colours as the crop-rotation legend):
@@ -83,11 +85,35 @@ interface CellProps {
   ghost?: Plant;
   timeWarning?: boolean;
   handover?: boolean;
+  /** Square beds: plants per square (unrounded); drawn from 44 px as dots (n × n up to 16) or a badge. */
+  perSquare?: number;
+  /** perSquare formatted for the badge ("16", "3,3"). */
+  perSquareText?: string;
 }
+
+/** Plants per square drawn as an n × n dot pattern when the number is a perfect square (4, 9, 16). */
+function dotSide(perSquare: number): number | null {
+  const n = Math.round(Math.sqrt(perSquare));
+  return n >= 2 && n <= 4 && n * n === perSquare ? n : null;
+}
+
+/** The classic square-foot pattern: n × n dots spread over the square, behind the crop icon. */
+function DotPattern({ n }: { n: number }) {
+  const dots = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) dots.push(<circle key={`${x}-${y}`} cx={(x + 0.5) * (24 / n)} cy={(y + 0.5) * (24 / n)} r={n === 4 ? 1.1 : 1.4} />);
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" data-dots={n * n} className="pointer-events-none absolute inset-1 size-[calc(100%-0.5rem)] fill-gray-500/70 dark:fill-gray-300/60">
+      {dots}
+    </svg>
+  );
+}
+
+/** Squares smaller than this show only the icon: the count is in the name and the inspector. */
+const COUNT_MIN_CELL = 44;
 
 const PlannerCell = memo(function PlannerCell({
   bedId, x, y, plant, label, title, hasNotes, isPath, mode, hint, conflict, selected, cellSize, iconSize, onActivate,
-  status, ghost, timeWarning, handover,
+  status, ghost, timeWarning, handover, perSquare, perSquareText,
 }: CellProps) {
   const { setNodeRef, isOver } = useDroppable({ id: `cell-${bedId}-${x}-${y}`, data: { bedId, x, y } });
   const empty = !plant && !isPath;
@@ -96,6 +122,10 @@ const PlannerCell = memo(function PlannerCell({
   const overdue = (!!plant || !!ghost) && status === "overdue";
   const cleared = !!plant && status === "cleared";
   const showGhost = empty && !!ghost;
+  // Square beds from 44 px: a perfect square up to 16 as dots, anything else above one as a badge.
+  const showCount = !!plant && !isPath && perSquare !== undefined && cellSize >= COUNT_MIN_CELL;
+  const dots = showCount ? dotSide(perSquare) : null;
+  const badge = showCount && !dots && perSquare !== 1 && !!perSquareText;
 
   const style: CSSProperties & Record<"--tint", string> = { width: cellSize, height: cellSize, "--tint": familyTint(plant) };
   const shadow = conflictShadow(conflict);
@@ -137,9 +167,15 @@ const PlannerCell = memo(function PlannerCell({
       style={style}
     >
       {isPath && <PathMark size={Math.round(iconSize * 0.95)} />}
+      {dots && <DotPattern n={dots} />}
       {plant && !isPath && (
-        <span className={cn("flex", planned && "opacity-55", cleared && "opacity-40")}>
-          <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={iconSize} />
+        <span className={cn("relative flex", planned && "opacity-55", cleared && "opacity-40")}>
+          <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={dots ? Math.round(iconSize * 0.8) : iconSize} />
+        </span>
+      )}
+      {badge && (
+        <span aria-hidden="true" data-count-badge className="absolute top-0.5 left-0.5 min-w-4 rounded-full bg-white/90 px-1 text-center text-[11px] leading-4 font-semibold text-gray-800 tabular-nums shadow-xs ring-1 ring-gray-200 dark:bg-gray-800/90 dark:text-gray-100 dark:ring-white/10">
+          {perSquareText}
         </span>
       )}
       {showGhost && (
@@ -186,6 +222,8 @@ interface EditableGridProps {
   onActivate: (x: number, y: number) => void;
   /** Time-axis look per cell key (planned, overdue, ghosts, warnings). */
   timeInfo?: Map<string, CellTimeInfo>;
+  /** The global cell size (Settings); square beds read their own. */
+  gridCellSizeCm?: number;
 }
 
 const GAP = 4;
@@ -219,8 +257,10 @@ export function heightBoundBedWidth(cols: number, rows: number): number {
 }
 
 /** The bed grid in the editor: every cell is a button and a drop target. */
-export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, getPlantName, mode, hints, conflicts, selectedKey, zoom, onActivate, timeInfo }: EditableGridProps) {
+export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, getPlantName, mode, hints, conflicts, selectedKey, zoom, onActivate, timeInfo, gridCellSizeCm = DEFAULT_METRIC_GRID_CM }: EditableGridProps) {
   const { t } = useTranslation();
+  const { formatNumber } = useFormat();
+  const squares = bedLayout(bed) === "squares";
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // Read once: a later viewport height change (address bar, keyboard) must not resize the bed under the finger.
@@ -240,6 +280,13 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
 
   const byKey = useMemo(() => new Map(bed.cells.map((c) => [`${c.cellX}-${c.cellY}`, c])), [bed.cells]);
   const paths = useMemo(() => new Set(bed.paths ?? []), [bed.paths]);
+  // Square beds: plants per square of each planting the grid shows (its count, else the crop's default).
+  const perSquareOf = useMemo(() => {
+    if (!squares) return null;
+    const out = new Map<string, number>();
+    for (const p of bed.plantings) out.set(p.id, plantsPerKey(p, plantMap.get(p.plantId), bed, gridCellSizeCm));
+    return out;
+  }, [squares, bed, plantMap, gridCellSizeCm]);
 
   const cells = [];
   for (let y = 0; y < bed.height; y++) {
@@ -251,22 +298,28 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
       const conflict = conflicts.get(key);
       const info = isPath ? undefined : timeInfo?.get(key);
       const ghost = !plant && info?.ghostPlantId ? plantMap.get(info.ghostPlantId) : undefined;
-      const pos = t("planner.cellPosition", { row: y + 1, col: x + 1 });
+      const pos = t(squares ? "planner.squarePosition" : "planner.cellPosition", { row: y + 1, col: x + 1 });
       const name = plant ? getPlantName(plant.id) : "";
+      const perSquare = plant && cell?.plantingId !== undefined ? perSquareOf?.get(cell.plantingId) : undefined;
+      // "16 plants" for a whole number, "≈ 3.3 per square" for an uneven density (design plant-counts §7.2).
+      const perSquareText = perSquare === undefined ? undefined : formatNumber(perSquare, { maximumFractionDigits: 1 });
+      const countText = perSquare === undefined ? ""
+        : Number.isInteger(perSquare) ? t("planner.cellPlants", { count: perSquare })
+        : t("planner.perSquareCaption", { perSquare: perSquareText });
       const conflictText = conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : "";
       // "Lettuce, planned from 12 Aug, overlaps radish by 6 days, row 1, column 2"
       const timeParts = info ? [info.statusText, info.issueText, info.alsoText] : [];
       const label = isPath
         ? `${t("planner.path")}, ${pos}`
         : plant
-          ? [name, cell?.variety, ...timeParts, pos, conflictText].filter(Boolean).join(", ")
+          ? [name, cell?.variety, countText, ...timeParts, pos, conflictText].filter(Boolean).join(", ")
           : ghost
-            ? [t("planner.emptyCell", { position: pos }), getPlantName(ghost.id), ...timeParts].filter(Boolean).join(", ")
-            : t("planner.emptyCell", { position: pos });
+            ? [t(squares ? "planner.emptySquare" : "planner.emptyCell", { position: pos }), getPlantName(ghost.id), ...timeParts].filter(Boolean).join(", ")
+            : t(squares ? "planner.emptySquare" : "planner.emptyCell", { position: pos });
       const title = isPath
         ? t("planner.path")
         : plant
-          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), ...timeParts, conflictText, cell?.notes ?? ""].filter(Boolean).join("\n")
+          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), countText, ...timeParts, conflictText, cell?.notes ?? ""].filter(Boolean).join("\n")
           : ghost
             ? [pos, getPlantName(ghost.id), ...timeParts].filter(Boolean).join("\n")
             : pos;
@@ -292,6 +345,8 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
           ghost={ghost}
           timeWarning={!!info?.issueText}
           handover={!!info?.alsoText}
+          perSquare={perSquare}
+          perSquareText={perSquareText}
         />,
       );
     }
@@ -302,7 +357,7 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
     <div ref={wrapRef} data-bed-grid className="flex scroll-mt-32 overflow-x-auto overscroll-x-contain pb-1" style={{ touchAction: "pan-x pan-y pinch-zoom" }}>
       <div
         role="group"
-        aria-label={t("planner.gridLabel", { name: bed.name, cols: bed.width, rows: bed.height })}
+        aria-label={t(squares ? "planner.squareGridLabel" : "planner.gridLabel", { name: bed.name, cols: bed.width, rows: bed.height })}
         className="mx-auto inline-grid shrink-0 gap-1 rounded-xl bg-gray-100 p-1.5 dark:bg-white/[0.04]"
         style={{ gridTemplateColumns: `repeat(${bed.width}, ${cellSize}px)` }}
       >

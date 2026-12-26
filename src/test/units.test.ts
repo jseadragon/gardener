@@ -15,7 +15,7 @@ import {
 import { deviceCurrency, deviceRegion, deviceUnitSystem, fromDisplay, isCurrency, isUnitSystem, toDisplay, unitSymbol } from "@/lib/units";
 import { migratePersistedState, useStore } from "@/store";
 import { createSettingsSlice, type SettingsSlice } from "@/store/settingsSlice";
-import { bedToDraft, draftToBed } from "@/components/planner/PlannerDialogs";
+import { bedToDraft, draftToBed } from "@/components/planner/bedDraft";
 
 // Intl uses (narrow) no-break spaces in several locales; compare on plain spaces.
 const n = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");

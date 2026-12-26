@@ -3,6 +3,10 @@ import type { Bed, CellPlanting } from "@/types/garden";
 import { familyOf, type PlantFamily } from "@/data/plantFamilies";
 import { differenceInWeeks, parseISO, addWeeks } from "date-fns";
 import { suitsEnvironment } from "@/lib/season";
+import { bedLayout } from "@/lib/plantCounts";
+
+/** Cells between two plants of one crop along a row (at least 1). */
+type StepFn = (plant: Plant) => number;
 
 export type PlantingStrategy =
   | "balanced"       // Default: mix of everything
@@ -272,16 +276,19 @@ function placePlantsOnGrid(
   if (plants.length === 0) return [];
 
   const { width, height } = bed;
+  // Square beds: one crop per square at the default count (the count says how many plants it holds,
+  // design plant-counts §5); classic beds leave cells empty for crops wider than a cell.
+  const step: StepFn = bedLayout(bed) === "squares" ? () => 1 : (p) => Math.max(1, Math.round(p.spacingCm / gridCellSizeCm));
 
   switch (direction) {
     case "rows_ew":
-      return placeInRows(plants, width, height, gridCellSizeCm, "horizontal");
+      return placeInRows(plants, width, height, step, "horizontal");
     case "rows_ns":
-      return placeInRows(plants, width, height, gridCellSizeCm, "vertical");
+      return placeInRows(plants, width, height, step, "vertical");
     case "blocks":
-      return placeInBlocks(plants, width, height, gridCellSizeCm);
+      return placeInBlocks(plants, width, height, step);
     case "companion_clusters":
-      return placeInCompanionClusters(plants, width, height, gridCellSizeCm);
+      return placeInCompanionClusters(plants, width, height, step);
   }
 }
 
@@ -292,7 +299,7 @@ function placeInRows(
   plants: Plant[],
   width: number,
   height: number,
-  gridCellSizeCm: number,
+  step: StepFn,
   orientation: "horizontal" | "vertical",
 ): CellPlanting[] {
   const cells: CellPlanting[] = [];
@@ -303,7 +310,7 @@ function placeInRows(
   const secondaryLen = orientation === "horizontal" ? width : height;
 
   // Calculate how many rows each plant needs based on spacing
-  const plantRowCounts = distributeRows(plants, primaryLen, gridCellSizeCm);
+  const plantRowCounts = distributeRows(plants, primaryLen, step);
 
   let rowStart = 0;
   for (let pi = 0; pi < plants.length; pi++) {
@@ -312,9 +319,9 @@ function placeInRows(
     if (rowCount === 0) continue;
 
     // Calculate step along secondary axis (within-row spacing)
-    const stepSecondary = Math.max(1, Math.round(plant.spacingCm / gridCellSizeCm));
+    const stepSecondary = step(plant);
     // Calculate step along primary axis (between-row spacing)
-    const stepPrimary = Math.max(1, Math.round(plant.spacingCm / gridCellSizeCm));
+    const stepPrimary = step(plant);
 
     for (let r = rowStart; r < rowStart + rowCount && r < primaryLen; r += stepPrimary) {
       // Offset every other row for better coverage (staggered planting)
@@ -337,13 +344,13 @@ function placeInRows(
 
 // Distribute rows proportionally across plants, ensuring each plant gets
 // at least 1 row and larger-spacing plants don't waste rows.
-function distributeRows(plants: Plant[], totalRows: number, gridCellSizeCm: number): number[] {
+function distributeRows(plants: Plant[], totalRows: number, step: StepFn): number[] {
   if (plants.length === 0) return [];
 
   // Weight: small-spacing plants should get more rows (they fill densely)
   // Large-spacing plants need fewer rows but more space each
   const weights = plants.map((p) => {
-    const rowsNeeded = Math.max(1, Math.round(p.spacingCm / gridCellSizeCm));
+    const rowsNeeded = step(p);
     // Give proportionally more cells to dense plants
     return 1 / rowsNeeded;
   });
@@ -376,7 +383,7 @@ function placeInBlocks(
   plants: Plant[],
   width: number,
   height: number,
-  gridCellSizeCm: number,
+  step: StepFn,
 ): CellPlanting[] {
   const cells: CellPlanting[] = [];
   const blocks = calculateBlocks(plants.length, width, height);
@@ -384,11 +391,11 @@ function placeInBlocks(
   for (let i = 0; i < plants.length && i < blocks.length; i++) {
     const plant = plants[i];
     const block = blocks[i];
-    const step = Math.max(1, Math.round(plant.spacingCm / gridCellSizeCm));
+    const stride = step(plant);
 
-    for (let y = block.y; y < block.y + block.h; y += step) {
-      const offset = ((y - block.y) / step) % 2 === 1 ? Math.floor(step / 2) : 0;
-      for (let x = block.x + offset; x < block.x + block.w; x += step) {
+    for (let y = block.y; y < block.y + block.h; y += stride) {
+      const offset = ((y - block.y) / stride) % 2 === 1 ? Math.floor(stride / 2) : 0;
+      for (let x = block.x + offset; x < block.x + block.w; x += stride) {
         cells.push({ cellX: x, cellY: y, plantId: plant.id });
       }
     }
@@ -438,7 +445,7 @@ function placeInCompanionClusters(
   plants: Plant[],
   width: number,
   height: number,
-  gridCellSizeCm: number,
+  step: StepFn,
 ): CellPlanting[] {
   const cells: CellPlanting[] = [];
   const occupied = new Set<string>();
@@ -462,7 +469,7 @@ function placeInCompanionClusters(
   const cellsPerPlant = Math.max(1, Math.floor(totalCells / plants.length));
 
   for (const plant of sorted) {
-    const step = Math.max(1, Math.round(plant.spacingCm / gridCellSizeCm));
+    const stride = step(plant);
     let placed = 0;
     const target = cellsPerPlant;
 
@@ -480,11 +487,11 @@ function placeInCompanionClusters(
 
       if (x >= 0 && x < width && y >= 0 && y < height && !occupied.has(key(x, y))) {
         // Check spacing: only apply for same-plant proximity
-        const tooClose = step > 1 && cells.some((c) => {
+        const tooClose = stride > 1 && cells.some((c) => {
           if (c.plantId !== plant.id) return false;
           const dx = Math.abs(c.cellX - x);
           const dy = Math.abs(c.cellY - y);
-          return dx < step && dy < step && (dx + dy) > 0;
+          return dx < stride && dy < stride && (dx + dy) > 0;
         });
 
         if (!tooClose) {
@@ -508,7 +515,7 @@ function placeInCompanionClusters(
   }
 
   // Fill any remaining empty cells with the best-fitting plant
-  fillRemainingCells(cells, plants, width, height, occupied, gridCellSizeCm);
+  fillRemainingCells(cells, plants, width, height, occupied, step);
 
   return cells;
 }
@@ -571,7 +578,7 @@ function fillRemainingCells(
   width: number,
   height: number,
   occupied: Set<string>,
-  gridCellSizeCm: number,
+  step: StepFn,
 ): void {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -584,7 +591,7 @@ function fillRemainingCells(
 
       for (const plant of plants) {
         let score = 0;
-        const step = Math.max(1, Math.round(plant.spacingCm / gridCellSizeCm));
+        const stride = step(plant);
 
         // Prefer placing near same-species (continuity)
         let hasSameSpeciesNear = false;
@@ -601,8 +608,8 @@ function fillRemainingCells(
           }
 
           // Same-species spacing check
-          if (c.plantId === plant.id && dx < step && dy < step && (dx + dy) > 0) {
-            if (step > 1) score -= 20; // Too close
+          if (c.plantId === plant.id && dx < stride && dy < stride && (dx + dy) > 0) {
+            if (stride > 1) score -= 20; // Too close
           }
         }
 

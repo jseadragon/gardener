@@ -17,6 +17,8 @@ last column shows up again.
 | polytunnel | Folientunnel | túnel de plástico | tunnel plastique | odlingstunnel | es *tunel de plastico* (no accents) |
 | cold frame | Frühbeet | cama fría | châssis froid | kallbänk | – |
 | planner cell | Feld | casilla | case | ruta | de *Zelle*; es *celda*; fr *cellule*; sv *cell* |
+| square-foot bed | Quadratbeet | bancal en cuadrícula | planche quadrillée | kvadratbädd | fr *planche en carrés* (refused by the *carré* rule) |
+| square (cell of a square-foot bed) | Feld | casilla | case | ruta | fr *carré*; de *Quadrat* as a label |
 | path (in a bed or on the map) | Weg | camino | allée | gång | es *sendero* |
 | row | Reihe | fila | rang | rad | es *hilera* |
 | planting | Pflanzung | plantación | plantation | plantering | – |
@@ -34,6 +36,15 @@ last column shows up again.
 Notes:
 
 - es *parcela* means the property, never a bed.
+- en says "square" in square-foot beds and "cell" elsewhere ("square" is the
+  method's own word); the other locales use the planner-cell term for both.
+  The layout choice in the bed dialog uses short labels that never name the
+  same thing twice (de *Raster* · *Quadratbeet*, es *Cuadrícula* · *Por
+  casillas*, fr *Grille* · *Par cases*, sv *Rutnät* · *Kvadratbädd*). The
+  grid-layout label is the app's general word for the planner grid (es
+  *cuadrícula*, fr *grille*), so "Create a new bed with this grid" and the
+  grid size in Settings use it too; the square layout is named after the
+  cell term (*casilla*, *case*).
 - fr *carré* stays correct for squares and areas ("mètre carré"); the test
   only refuses it as a bed. Plant descriptions may still say "excellent
   compagnon" in running prose; labels use *associations*.

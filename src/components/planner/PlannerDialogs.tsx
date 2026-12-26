@@ -1,16 +1,21 @@
 import { useState } from "react";
 import { ChoiceTiles } from "@/components/ui/ChoiceTiles";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, ArrowUpDown, ChartColumn, Flame, Grid2x2, Network, Scale, Sprout, Trash2, Wheat, Zap, type LucideIcon } from "lucide-react";
-import type { Bed, ColdFrameConfig, ContainerConfig, EnvironmentType, GreenhouseConfig, RaisedBedConfig } from "@/types/garden";
+import {
+  ArrowLeftRight, ArrowUpDown, ChartColumn, Flame, Grid2x2, Grid3x3, LayoutGrid, Network, Scale, Sprout, SquareDashed, Trash2, Wheat, Zap, type LucideIcon,
+} from "lucide-react";
+import type { Bed, EnvironmentType, GrownAs } from "@/types/garden";
 import { STRATEGY_DETAILS, DIRECTION_DETAILS, type PlantingDirection, type PlantingStrategy } from "@/lib/bedRecommendation";
 import { useFormat } from "@/hooks/useFormat";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { UnitInput } from "@/components/ui/UnitInput";
-import { fromDisplay, type UnitSystem } from "@/lib/units";
-import { metresToCells } from "@/lib/plantCounts";
+import { bedCellCm, defaultSquareCm, GRID_LIMITS, isCellSize, SQUARE_FOOT_CM } from "@/lib/plantCounts";
+import { squarePresetLabel } from "@/lib/format";
+import { bedToDraft, draftCellCm, draftToBed, usableMetres, type BedDraft, type BedReplacement } from "./bedDraft";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { LABEL_CLASS } from "@/components/ui/Field";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { cn } from "@/lib/cn";
 import { ENVIRONMENT_LUCIDE } from "./environment";
@@ -21,83 +26,100 @@ const ALL_ENVIRONMENTS: EnvironmentType[] = [
   "polytunnel", "container", "windowsill", "vertical",
 ];
 
-const DEFAULT_GH: GreenhouseConfig = { material: "glass", heated: false, ventilation: "manual", minTempC: 5, maxTempC: 35, frostProtectionWeeks: 4 };
+const LAYOUT_ICONS: Record<GrownAs, LucideIcon> = { grid: Grid3x3, squares: LayoutGrid, free: SquareDashed };
 
-export interface BedDraft {
-  name: string;
-  widthM: number;
-  heightM: number;
-  environmentType: EnvironmentType;
-  greenhouseConfig: GreenhouseConfig;
-  coldFrameConfig: ColdFrameConfig;
-  raisedBedConfig: RaisedBedConfig;
-  containerConfig: ContainerConfig;
-}
-
-/** A new bed starts 1,2 × 2,4 m, in imperial the common 4 × 8 ft. */
-export function bedToDraft(bed: Bed | undefined, gridCellSizeCm: number, unitSystem: UnitSystem = "metric"): BedDraft {
-  const m = gridCellSizeCm / 100;
-  const imperial = unitSystem === "imperial";
-  return {
-    name: bed?.name ?? "",
-    widthM: bed ? Math.round(bed.width * m * 100) / 100 : imperial ? fromDisplay("m", 4, "imperial") : 1.2,
-    heightM: bed ? Math.round(bed.height * m * 100) / 100 : imperial ? fromDisplay("m", 8, "imperial") : 2.4,
-    environmentType: bed?.environmentType ?? "outdoor_bed",
-    greenhouseConfig: bed?.greenhouseConfig ?? DEFAULT_GH,
-    coldFrameConfig: bed?.coldFrameConfig ?? { frostProtectionWeeks: 3 },
-    raisedBedConfig: bed?.raisedBedConfig ?? { heightCm: 80 },
-    containerConfig: bed?.containerConfig ?? { volumeLiters: 30, material: "terracotta" },
-  };
-}
-
-/** A typed side length in metres if usable (0–50 m), else 0 — the dialog then stays invalid. */
-export function usableMetres(m: number | null | undefined): number {
-  return m !== null && m !== undefined && Number.isFinite(m) && m > 0 && m <= 50 ? m : 0;
-}
-
-/** Bed fields from a draft: grid size from metres, only the config of the chosen type. */
-export function draftToBed(d: BedDraft, gridCellSizeCm: number) {
-  return {
-    name: d.name.trim(),
-    width: metresToCells(usableMetres(d.widthM), gridCellSizeCm),
-    height: metresToCells(usableMetres(d.heightM), gridCellSizeCm),
-    environmentType: d.environmentType,
-    greenhouseConfig: d.environmentType === "greenhouse" ? { ...d.greenhouseConfig } : undefined,
-    coldFrameConfig: d.environmentType === "cold_frame" ? { ...d.coldFrameConfig } : undefined,
-    raisedBedConfig: d.environmentType === "raised_bed" ? { ...d.raisedBedConfig } : undefined,
-    containerConfig: d.environmentType === "container" ? { ...d.containerConfig } : undefined,
-  };
-}
+/** Square-size presets: 30 cm and 1 ft (the Settings pattern). */
+const SQUARE_PRESETS_CM = [30, SQUARE_FOOT_CM] as const;
 
 interface BedDialogProps {
   open: boolean;
   /** The bed being edited; undefined = create. */
   bed?: Bed;
+  /** The global cell size (Settings); the dialog works out the bed's own. */
   gridCellSizeCm: number;
+  /** The edited bed has a place on the map ("Use the old bed's place on the map"). */
+  placedOnMap?: boolean;
   onClose: () => void;
-  onSave: (draft: BedDraft) => void;
+  /** `replace`: the effective cell size changed on a bed with plantings, so a new bed is created instead. */
+  onSave: (draft: BedDraft, replace?: BedReplacement) => void;
   onDelete?: (bed: Bed) => void;
 }
 
 /**
- * One dialog to create and to edit a bed (name, type, size, type settings).
+ * One dialog to create and to edit a bed (name, type, layout, size, type settings).
  * The parent remounts it per bed via `key`, so the draft starts fresh.
+ *
+ * A bed with plantings keeps its cell size (design plant-counts §3.6): a size
+ * that changes the effective cell size turns Save into "Create a new bed with
+ * this grid", which first asks in a second step (rename the old bed, which
+ * keeps its history).
  */
-export function BedDialog({ open, bed, gridCellSizeCm, onClose, onSave, onDelete }: BedDialogProps) {
+export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onClose, onSave, onDelete }: BedDialogProps) {
   const { t } = useTranslation();
-  const { formatDimensions, formatShown, toDisplay, unitSystem } = useFormat();
-  const [draft, setDraft] = useState<BedDraft>(() => bedToDraft(bed, gridCellSizeCm, unitSystem));
+  const fmt = useFormat();
+  const { formatDimensions, formatShown, formatLength, toDisplay, unitSystem } = fmt;
+  const ownCm = bedCellCm(bed, gridCellSizeCm);
+  const [draft, setDraft] = useState<BedDraft>(() => bedToDraft(bed, ownCm, unitSystem));
+  const [step, setStep] = useState<"edit" | "replace">("edit");
+  const [usePlace, setUsePlace] = useState(placedOnMap);
+  const [oldName, setOldName] = useState("");
   const patch = (p: Partial<BedDraft>) => setDraft((d) => ({ ...d, ...p }));
   // The draft holds what was typed, in metres (NaN while unreadable); only usable sizes count.
   const widthM = usableMetres(draft.widthM);
   const heightM = usableMetres(draft.heightM);
+  const hasPlantings = (bed?.plantings.length ?? 0) > 0;
+  const keepsOwnSize = isCellSize(bed?.cellSizeCm);
+  const cellCm = draftCellCm(draft, bed, gridCellSizeCm);
+  const cm = cellCm ?? ownCm;
+  // A new effective size on a bed with crops or history: a new bed instead (the old one keeps its keys).
+  const replaces = !!bed && hasPlantings && cellCm !== undefined && cellCm !== ownCm;
+  const squares = draft.layout === "squares";
+  const showSize = draft.layout !== "grid" || keepsOwnSize;
 
-  const { width: cols, height: rows } = draftToBed(draft, gridCellSizeCm);
+  const { width: cols, height: rows } = draftToBed(draft, cm);
   // Plans count too: they lose the cells outside the new size (history keeps them).
   const outside = (k: string) => { const [x, y] = k.split("-").map(Number); return x >= cols || y >= rows; };
-  const shrinks = bed && (cols < bed.width || rows < bed.height)
+  const shrinks = bed && !replaces && (cols < bed.width || rows < bed.height)
     && (bed.cells.some((c) => c.cellX >= cols || c.cellY >= rows) || (bed.plantings ?? []).some((p) => p.status === "planned" && p.cells.some(outside)));
-  const valid = draft.name.trim().length > 0 && widthM > 0 && heightM > 0;
+  const valid = draft.name.trim().length > 0 && widthM > 0 && heightM > 0 && cellCm !== undefined;
+
+  const changeLayout = (layout: GrownAs) => {
+    // Squares start at 1 ft / 30 cm; a bed with crops keeps its size, so a layout switch never forces a new bed.
+    const size = layout === "grid" ? (keepsOwnSize ? draft.cellSizeCm : ownCm) : hasPlantings || keepsOwnSize ? draft.cellSizeCm : defaultSquareCm(unitSystem);
+    patch({ layout, cellSizeCm: size });
+  };
+  const save = () => {
+    if (!valid) return;
+    if (!replaces) { onSave(draft); return; }
+    // The old bed's rename suggestion: "Bed 1 (until 2026)".
+    setOldName(t("planner.layout.oldBedName", { name: bed.name, year: String(new Date().getFullYear()) }));
+    setStep("replace");
+  };
+  const sizeRange = { min: formatLength(GRID_LIMITS.cellSizeMin), max: formatLength(GRID_LIMITS.cellSizeMax) };
+  const layoutOptions: GrownAs[] = draft.layout === "free" || bed?.layout === "free" ? ["grid", "squares", "free"] : ["grid", "squares"];
+  const newName = t("planner.layout.newBedName", { name: draft.name.trim() });
+
+  if (step === "replace" && bed) {
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        title={t("planner.layout.newBedTitle")}
+        footer={
+          <>
+            <Button variant="secondary" className="mr-auto" onClick={() => setStep("edit")}>{t("common.back")}</Button>
+            <Button onClick={() => onSave(draft, { oldName: oldName.trim() || bed.name, usePlace: placedOnMap && usePlace })}>{t("planner.layout.newBedConfirm")}</Button>
+          </>
+        }
+      >
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSave(draft, { oldName: oldName.trim() || bed.name, usePlace: placedOnMap && usePlace }); }}>
+          <p className="text-sm text-gray-700 dark:text-gray-300">{t("planner.layout.newBedText", { name: newName })}</p>
+          <Input label={t("planner.layout.oldBedRename")} value={oldName} onChange={(e) => setOldName(e.target.value)} hint={t("planner.layout.oldBedHint")} autoFocus />
+          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+        </form>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -113,11 +135,11 @@ export function BedDialog({ open, bed, gridCellSizeCm, onClose, onSave, onDelete
             </Button>
           )}
           <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button onClick={() => valid && onSave(draft)} disabled={!valid}>{t("common.save")}</Button>
+          <Button onClick={save} disabled={!valid}>{replaces ? t("planner.layout.newBed") : t("common.save")}</Button>
         </>
       }
     >
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (valid) onSave(draft); }}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <Input label={t("planner.bedName")} value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder={t("planner.bedNamePlaceholder")} autoFocus />
         <ChoiceTiles
           label={t("planner.environment")}
@@ -125,21 +147,59 @@ export function BedDialog({ open, bed, gridCellSizeCm, onClose, onSave, onDelete
           onChange={(env) => patch({ environmentType: env })}
           options={ALL_ENVIRONMENTS.map((env) => ({ value: env, label: t(`planner.environmentTypes.${env}`), icon: ENVIRONMENT_LUCIDE[env] }))}
         />
+        <div>
+          <p className={LABEL_CLASS}>{t("planner.layout.label")}</p>
+          <SegmentedControl
+            fullWidth
+            label={t("planner.layout.label")}
+            value={draft.layout}
+            onChange={changeLayout}
+            options={layoutOptions.map((l) => ({ value: l, label: t(`planner.layout.${l}`), icon: LAYOUT_ICONS[l] }))}
+          />
+          {squares && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{t("planner.layout.squaresHint")}</p>}
+        </div>
+        {showSize && (
+          <div>
+            <UnitInput
+              label={squares ? t("planner.squareSize") : t("planner.cellSize")}
+              unit="cm"
+              decimals={2}
+              value={draft.cellSizeCm}
+              onValueChange={(v) => patch({ cellSizeCm: v ?? NaN })}
+              example={{ metric: 30, imperial: 12 }}
+              error={cellCm === undefined ? t("planner.cellSizeRange", sizeRange) : undefined}
+              hint={replaces ? t("planner.layout.sizeLocked") : keepsOwnSize ? t("planner.layout.ownSize") : undefined}
+            />
+            {squares && (
+              <SegmentedControl
+                size="md"
+                className="mt-2"
+                label={t("planner.squarePresets")}
+                value={String(SQUARE_PRESETS_CM.find((v) => cellCm === v) ?? "")}
+                onChange={(v) => patch({ cellSizeCm: Number(v) })}
+                options={SQUARE_PRESETS_CM.map((v) => ({ value: String(v), label: squarePresetLabel(fmt, v) }))}
+              />
+            )}
+          </div>
+        )}
         {/* Text fields with a decimal keypad: a native number field shows spin arrows and the browser's separator ("1.8"), not the app's ("1,8"). Metres, or feet in imperial. */}
         <div className="grid grid-cols-2 items-end gap-4">
           <UnitInput label={t("planner.width")} unit="m" value={draft.widthM} onValueChange={(v) => patch({ widthM: v ?? NaN })} />
           <UnitInput label={t("planner.length")} unit="m" value={draft.heightM} onValueChange={(v) => patch({ heightM: v ?? NaN })} />
         </div>
-        {widthM > 0 && heightM > 0 && (
+        {widthM > 0 && heightM > 0 && cellCm !== undefined && (
           <p className="-mt-2 text-xs text-gray-500 dark:text-gray-400">
-            {t("planner.gridInfo", {
-              dimensions: formatDimensions(cols * gridCellSizeCm, rows * gridCellSizeCm),
+            {t(squares ? "planner.squareGridInfo" : "planner.gridInfo", {
+              dimensions: formatDimensions(cols * cm, rows * cm),
               cells: `${cols} × ${rows}`,
-              size: formatShown("cm", toDisplay("cm", gridCellSizeCm), 2),
+              size: formatShown("cm", toDisplay("cm", cm), 2),
             })}
           </p>
         )}
         {shrinks && <p className="-mt-2 text-xs font-medium text-warning">{t("planner.shrinkWarning")}</p>}
+        {replaces && placedOnMap && (
+          <Checkbox label={t("planner.layout.newBedPlace")} checked={usePlace} onChange={(e) => setUsePlace(e.target.checked)} />
+        )}
         {draft.environmentType === "greenhouse" && <GreenhouseConfigPanel config={draft.greenhouseConfig} onChange={(c) => patch({ greenhouseConfig: c })} />}
         {draft.environmentType === "cold_frame" && <ColdFrameConfigPanel config={draft.coldFrameConfig} onChange={(c) => patch({ coldFrameConfig: c })} />}
         {draft.environmentType === "raised_bed" && <RaisedBedConfigPanel config={draft.raisedBedConfig} onChange={(c) => patch({ raisedBedConfig: c })} />}

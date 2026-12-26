@@ -14,6 +14,10 @@ import { Input } from "@/components/ui/Input";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Textarea } from "@/components/ui/Textarea";
 import { PlantInfoPanel } from "./PlantInfoPanel";
+import { PlantCountField } from "./PlantCountField";
+import { useStore } from "@/store";
+import { useShallow } from "zustand/react/shallow";
+import { bedCellCm, bedLayout, defaultPerSquare } from "@/lib/plantCounts";
 import { varietyPlaceholder } from "@/data/varietyExamples";
 
 interface Props {
@@ -54,9 +58,16 @@ export const CellInspector = memo(function CellInspector(props: Props) {
   return <PlanInspector {...props} />;
 });
 
+/** The crop's default per square in a square bed (PlantInfoPanel's "Per square" fact), else undefined. */
+function usePerSquareFact(bed: Bed, plant: Plant | undefined): number | undefined {
+  const { gridCellSizeCm } = useStore(useShallow((s) => ({ gridCellSizeCm: s.gridCellSizeCm })));
+  return plant && bedLayout(bed) === "squares" ? defaultPerSquare(plant, bedCellCm(bed, gridCellSizeCm)) : undefined;
+}
+
 /** A planned, past or empty cell: header, the timeline, the plant facts. */
 function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false }: Props) {
   const { t } = useTranslation();
+  const perSquare = usePerSquareFact(bed, plant);
   const getPlantName = usePlantName();
   const name = plant ? getPlantName(plant.id) : t("planner.plan.cellTitle");
   return (
@@ -73,7 +84,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
             {cell?.variety && <span className="font-normal text-gray-500 dark:text-gray-400"> · {cell.variety}</span>}
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {bed.name} · {t("planner.cellPosition", { row: cellY + 1, col: cellX + 1 })}
+            {bed.name} · {t(bedLayout(bed) === "squares" ? "planner.squarePosition" : "planner.cellPosition", { row: cellY + 1, col: cellX + 1 })}
           </p>
         </div>
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
@@ -86,7 +97,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
             <ChevronDown size={16} aria-hidden="true" className="text-gray-500 transition-transform group-open:rotate-180" />
           </summary>
           <div className="border-t border-gray-200 p-3 dark:border-white/10">
-            <PlantInfoPanel plant={plant} frostProtectionWeeks={frostProtectionWeeks} />
+            <PlantInfoPanel plant={plant} frostProtectionWeeks={frostProtectionWeeks} perSquare={perSquare} />
           </div>
         </details>
       )}
@@ -101,6 +112,9 @@ function GrowingInspector({
   const navigate = useNavigate();
   const getPlantName = usePlantName();
   const name = getPlantName(plant.id);
+  const squares = bedLayout(bed) === "squares";
+  const planting = cell.plantingId !== undefined ? bed.plantings.find((p) => p.id === cell.plantingId && p.status === "growing") : undefined;
+  const perSquare = usePerSquareFact(bed, plant);
   // Height of the notes field where field-sizing is not supported: fixed at mount, so the first keystroke does not make
   // the field jump from 2 to 5 rows.
   const [notesRows] = useState(() => (cell.notes ? 5 : 2));
@@ -126,7 +140,7 @@ function GrowingInspector({
             {cell.variety && <span className="font-normal text-gray-500 dark:text-gray-400"> · {cell.variety}</span>}
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {bed.name} · {t("planner.cellPosition", { row: cell.cellY + 1, col: cell.cellX + 1 })}
+            {bed.name} · {t(squares ? "planner.squarePosition" : "planner.cellPosition", { row: cell.cellY + 1, col: cell.cellX + 1 })}
           </p>
         </div>
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
@@ -179,6 +193,7 @@ function GrowingInspector({
         </button>
       ) : <>
       <div className="space-y-3">
+        {planting && squares && <PlantCountField gardenId={gardenId} bed={bed} planting={planting} plant={plant} cellX={cell.cellX} cellY={cell.cellY} />}
         <Input
           label={t("planner.variety")}
           value={cell.variety ?? ""}
@@ -202,7 +217,7 @@ function GrowingInspector({
           <ChevronDown size={16} aria-hidden="true" className="text-gray-500 transition-transform group-open:rotate-180" />
         </summary>
         <div className="border-t border-gray-200 p-3 dark:border-white/10">
-          <PlantInfoPanel plant={plant} frostProtectionWeeks={frostProtectionWeeks} />
+          <PlantInfoPanel plant={plant} frostProtectionWeeks={frostProtectionWeeks} perSquare={perSquare} />
         </div>
       </details>
 

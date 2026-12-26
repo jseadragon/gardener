@@ -82,8 +82,8 @@ export function ImportPage() {
   const navigate = useNavigate();
   const plantMap = usePlantMap();
   const getPlantName = usePlantName();
-  const { addGarden, addBed, setCell, setActiveGarden } = useStore(
-    useShallow((s) => ({ addGarden: s.addGarden, addBed: s.addBed, setCell: s.setCell, setActiveGarden: s.setActiveGarden })),
+  const { addGarden, addBed, setCell, setBedPlantings, setActiveGarden } = useStore(
+    useShallow((s) => ({ addGarden: s.addGarden, addBed: s.addBed, setCell: s.setCell, setBedPlantings: s.setBedPlantings, setActiveGarden: s.setActiveGarden })),
   );
 
   const encoded = searchParams.get("t");
@@ -155,6 +155,7 @@ export function ImportPage() {
       (gid, bed) => addBed(gid, { ...bed, environmentType: bed.environmentType as "outdoor_bed" }),
       setCell,
       useStore.getState,
+      setBedPlantings,
     );
     setActiveGarden(gardenId);
     toast(t("importPage.done", { name: finalName }), "success");

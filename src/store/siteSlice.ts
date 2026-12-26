@@ -1,8 +1,8 @@
 import type { StateCreator } from "zustand";
 import type { Garden } from "@/types/garden";
-import type { NewSiteObject, SiteImage, SiteLayer, SiteObject, SiteObjectPatch, SitePoint } from "@/types/site";
+import type { NewSiteObject, SiteBedObject, SiteImage, SiteLayer, SiteObject, SiteObjectPatch, SitePoint } from "@/types/site";
 import {
-  bedObjectId, buildSiteObject, clampCoord, cloneSite, DEFAULT_Z, exceedsLimits, initialSite, newSiteObjectId, normalizeDeg,
+  bedFootprintCm, bedObjectId, buildSiteObject, clampCoord, cloneSite, DEFAULT_Z, exceedsLimits, initialSite, newSiteObjectId, normalizeDeg, originKeepingCentre,
   sanitizeSiteImage, sanitizeSiteSettings, withTombstones,
 } from "@/lib/site";
 
@@ -43,6 +43,15 @@ export interface SiteSlice {
    * WITH tombstones, so neither side of a later merge reverts the undo (§15.2).
    */
   restoreSiteObjects: (gardenId: string, objects: SiteObject[], dropIds?: string[]) => void;
+  /**
+   * "Create a new bed with this grid" (design plant-counts §3.6): in one write,
+   * the new bed takes the old bed's place on the map — same rotation and z, an
+   * origin that keeps the centre — and the old bed's placement is removed
+   * (with a tombstone). "unplaced": the old bed has no placement (or there is
+   * no editable map, or a bed is missing); "refused": the map limits refuse it.
+   * Nothing changes unless "swapped". Undo: deleteBed(new) + restoreSiteObjects([old]).
+   */
+  swapBedPlacement: (gardenId: string, oldBedId: string, newBedId: string) => "swapped" | "unplaced" | "refused";
   /** Places a bed (id so-bed-<bedId>) or moves its placement. False when refused or the bed does not exist. */
   placeBed: (gardenId: string, bedId: string, at: SitePoint) => boolean;
   updateSiteSettings: (gardenId: string, patch: Partial<Pick<SiteLayer, "northDeg" | "snapStepCm" | "snap" | "boundsCm">>) => void;
@@ -232,6 +241,34 @@ export const createSiteSlice: StateCreator<SliceState, [], [], SiteSlice> = (set
         else delete next.removed;
         return next;
       });
+    },
+
+    swapBedPlacement: (gardenId, oldBedId, newBedId) => {
+      let result: "swapped" | "unplaced" | "refused" = "unplaced";
+      editSite(gardenId, (site, garden, now, _ms, gardens) => {
+        const oldBed = garden.beds.find((b) => b.id === oldBedId);
+        const newBed = garden.beds.find((b) => b.id === newBedId);
+        const oldId = bedObjectId(oldBedId);
+        const newId = bedObjectId(newBedId);
+        const old = site.objects.find((o): o is SiteBedObject => o.id === oldId && o.kind === "bed");
+        if (!oldBed || !newBed || !old || site.objects.some((o) => o.id === newId)) return false;
+        const grid = get().gridCellSizeCm ?? 30;
+        const [x, y] = originKeepingCentre(old, bedFootprintCm(oldBed, grid), bedFootprintCm(newBed, grid));
+        // The place's own properties come along (rotation, stacking, its note and lock); the size is the new bed's.
+        const placed: SiteBedObject = { id: newId, kind: "bed", bedId: newBedId, x, y, rotationDeg: old.rotationDeg, z: old.z, updatedAt: now };
+        if (old.notes !== undefined) placed.notes = old.notes;
+        if (old.locked !== undefined) placed.locked = old.locked;
+        const after: SiteLayer = { ...site, objects: [...site.objects.filter((o) => o.id !== oldId), placed] };
+        const tombs = withTombstones(site.removed, [oldId], now);
+        if (tombs) after.removed = tombs;
+        if (exceedsLimits(site, after, gardens)) {
+          result = "refused";
+          return false;
+        }
+        result = "swapped";
+        return after;
+      });
+      return result;
     },
 
     placeBed: (gardenId, bedId, at) =>

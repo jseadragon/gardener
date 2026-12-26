@@ -1,5 +1,9 @@
-import type { Garden } from "@/types/garden";
-import { LIMITS } from "./plantings";
+import type { Bed, BedLayout, Garden, Planting } from "@/types/garden";
+import { LIMITS, newPlantingId } from "./plantings";
+import { bedLayout, effectiveCount, sanitizeCellSize } from "./plantCounts";
+
+/** A shared row: [x, y, plantId] or, for a planting with its own plant count, [x, y, plantId, plants per cell]. */
+type SharedRow = [number, number, string] | [number, number, string, number];
 
 interface SharedGardenTemplate {
   v: 1;
@@ -9,22 +13,40 @@ interface SharedGardenTemplate {
     w: number;
     h: number;
     env: string;
-    cells: Array<[number, number, string]>; // [x, y, plantId]
+    /** The bed's own cell size in cm (absent: the importer's global size). */
+    cs?: number;
+    /** The bed's layout; absent = the classic grid. Only "squares" is read in this build (design plant-counts §6.4). */
+    l?: BedLayout;
+    cells: SharedRow[];
   }>;
 }
 
-function gardenToTemplate(garden: Garden): SharedGardenTemplate {
-  return {
-    v: 1,
-    name: garden.name,
-    beds: garden.beds.map((b) => ({
-      name: b.name,
-      w: b.width,
-      h: b.height,
-      env: b.environmentType ?? "outdoor_bed",
-      cells: b.cells.map((c) => [c.cellX, c.cellY, c.plantId]),
-    })),
+/** Plants per cell of a counted planting, two decimals (design plant-counts §6.4). */
+function rowDensity(p: Planting | undefined): number | undefined {
+  const count = p ? effectiveCount(p) : undefined;
+  return count ? Math.round((count.plants / count.cells) * 100) / 100 : undefined;
+}
+
+function bedToTemplate(b: Bed): SharedGardenTemplate["beds"][number] {
+  const byId = new Map((b.plantings ?? []).map((p) => [p.id, p]));
+  const shared: SharedGardenTemplate["beds"][number] = {
+    name: b.name,
+    w: b.width,
+    h: b.height,
+    env: b.environmentType ?? "outdoor_bed",
+    cells: b.cells.map((c): SharedRow => {
+      const d = rowDensity(c.plantingId !== undefined ? byId.get(c.plantingId) : undefined);
+      return d === undefined ? [c.cellX, c.cellY, c.plantId] : [c.cellX, c.cellY, c.plantId, d];
+    }),
   };
+  if (b.cellSizeCm !== undefined) shared.cs = b.cellSizeCm;
+  const layout = bedLayout(b);
+  if (layout !== "grid") shared.l = layout;
+  return shared;
+}
+
+function gardenToTemplate(garden: Garden): SharedGardenTemplate {
+  return { v: 1, name: garden.name, beds: garden.beds.map(bedToTemplate) };
 }
 
 export function encodeGardenToUrl(garden: Garden): string {
@@ -70,17 +92,67 @@ export function isLinkBedTooLarge(bed: { w: unknown; h: unknown }): boolean {
   return w !== undefined && h !== undefined && w * h > LIMITS.linkBedCells;
 }
 
+/** Plants per cell from a link row: a finite number above 0, at most the plant cap, two decimals; else undefined. */
+function linkDensity(v: unknown): number | undefined {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return undefined;
+  const d = Math.round(Math.min(v, LIMITS.countPlants) * 100) / 100;
+  return d > 0 ? d : undefined;
+}
+
+/** A link row inside the bed, or null (a shared link is untrusted input). */
+function linkRow(row: unknown, bed: Pick<Bed, "width" | "height">): { x: number; y: number; plantId: string; density?: number } | null {
+  if (!Array.isArray(row)) return null;
+  const [x, y, plantId, density] = row as unknown[];
+  if (!Number.isInteger(x) || !Number.isInteger(y) || (x as number) < 0 || (y as number) < 0 || (x as number) >= bed.width || (y as number) >= bed.height) return null;
+  if (typeof plantId !== "string" || !plantId || plantId.length > 64) return null;
+  return { x: x as number, y: y as number, plantId, density: linkDensity(density) };
+}
+
+/**
+ * Growing plantings of a link bed whose rows carry plant densities: one per crop
+ * and density, first row wins a cell, each with a count of density × its keys.
+ */
+function plantingsFromRows(rows: ReturnType<typeof linkRow>[], season: string | undefined, now: string): Planting[] {
+  const groups = new Map<string, { p: Planting; density?: number }>();
+  const taken = new Set<string>();
+  for (const row of rows) {
+    if (!row) continue;
+    const key = `${row.x}-${row.y}`;
+    if (taken.has(key)) continue;
+    taken.add(key);
+    const id = `${row.plantId}|${row.density ?? ""}`;
+    let group = groups.get(id);
+    if (!group) {
+      const p: Planting = { id: newPlantingId(), plantId: row.plantId, cells: [], status: "growing", updatedAt: now };
+      if (season && /^\d{4}$/.test(season)) p.season = season;
+      group = { p, density: row.density };
+      groups.set(id, group);
+    }
+    group.p.cells.push(key);
+  }
+  return [...groups.values()].map(({ p, density }) => {
+    if (density === undefined) return p;
+    const plants = Math.min(LIMITS.countPlants, Math.max(1, Math.round(density * p.cells.length)));
+    return { ...p, count: { plants, cells: p.cells.length, plantId: p.plantId } };
+  });
+}
+
 /**
  * Creates the template's garden. Beds above the link limit (isLinkBedTooLarge)
  * and beds whose size is not a number are left out; a side below one cell
- * becomes one, so no zero-size bed arises.
+ * becomes one, so no zero-size bed arises. A bed's own cell size (`cs`) and the
+ * square layout (`l`) are passed to addBed, which sanitises them. Rows without
+ * densities are placed with setCell as before; a bed whose rows carry densities
+ * gets its plantings in one setBedPlantings write (one planting per crop and
+ * density, so equal crops with different counts stay apart).
  */
 export function importTemplateToStore(
   template: SharedGardenTemplate,
   addGarden: (name: string) => string,
-  addBed: (gardenId: string, bed: { name: string; x: number; y: number; width: number; height: number; environmentType: string }) => void,
+  addBed: (gardenId: string, bed: { name: string; x: number; y: number; width: number; height: number; environmentType: string; cellSizeCm?: number; layout?: BedLayout }) => void,
   setCell: (gardenId: string, bedId: string, cell: { cellX: number; cellY: number; plantId: string }) => void,
   getState: () => { gardens: Garden[] },
+  setBedPlantings?: (gardenId: string, bedId: string, plantings: Planting[]) => void,
 ) {
   const gardenId = addGarden(`${template.name} (imported)`);
   for (let i = 0; i < template.beds.length; i++) {
@@ -88,26 +160,30 @@ export function importTemplateToStore(
     const width = linkBedSide(bed.w);
     const height = linkBedSide(bed.h);
     if (width === undefined || height === undefined || isLinkBedTooLarge(bed)) continue;
-    addBed(gardenId, {
+    const fields: Parameters<typeof addBed>[1] = {
       name: bed.name,
       x: 0,
       y: i,
       width,
       height,
       environmentType: bed.env as Garden["beds"][0]["environmentType"],
-    });
+    };
+    const cellSizeCm = sanitizeCellSize(bed.cs);
+    if (cellSizeCm !== undefined) fields.cellSizeCm = cellSizeCm;
+    // Free beds come as rectangles in a later build; their cells rows import as a classic bed here.
+    if (cellSizeCm !== undefined && bed.l === "squares") fields.layout = "squares";
+    addBed(gardenId, fields);
     const currentGarden = getState().gardens.find((g) => g.id === gardenId);
     const newBed = currentGarden?.beds[currentGarden.beds.length - 1];
     if (newBed && Array.isArray(bed.cells)) {
       // A shared link is untrusted input: only well-formed rows inside the bed.
-      // setCell writes them as plantings; equal crops join one block per bed.
-      for (const row of bed.cells) {
-        if (!Array.isArray(row)) continue;
-        const [x, y, plantId] = row;
-        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= newBed.width || y >= newBed.height) continue;
-        if (typeof plantId !== "string" || !plantId || plantId.length > 64) continue;
-        setCell(gardenId, newBed.id, { cellX: x, cellY: y, plantId });
+      const rows = bed.cells.map((row) => linkRow(row, newBed));
+      if (setBedPlantings && rows.some((r) => r?.density !== undefined)) {
+        setBedPlantings(gardenId, newBed.id, plantingsFromRows(rows, currentGarden?.season, new Date().toISOString()));
+        continue;
       }
+      // setCell writes them as plantings; equal crops join one block per bed.
+      for (const row of rows) if (row) setCell(gardenId, newBed.id, { cellX: row.x, cellY: row.y, plantId: row.plantId });
     }
   }
   return gardenId;

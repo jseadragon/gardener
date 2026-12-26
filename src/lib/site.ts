@@ -530,6 +530,23 @@ export function centreOf(o: SiteObject, ctx: SiteCtx): SitePoint {
 }
 
 /**
+ * The origin that keeps a rect-like placement's centre when its footprint
+ * changes from `from` to `to`, at the same rotation (a bed replaced by a bed
+ * of another size, design plant-counts §3.6): the origin is the top-left
+ * corner before rotation and the rotation pivots there, so
+ * origin = centre − R(rotation) · (to / 2).
+ */
+export function originKeepingCentre(
+  o: Pick<SiteObject, "x" | "y" | "rotationDeg">,
+  from: { widthCm: number; heightCm: number },
+  to: { widthCm: number; heightCm: number },
+): SitePoint {
+  const a = rotate([from.widthCm / 2, from.heightCm / 2], o.rotationDeg);
+  const b = rotate([to.widthCm / 2, to.heightCm / 2], o.rotationDeg);
+  return [clampCoord(o.x + a[0] - b[0]), clampCoord(o.y + a[1] - b[1])];
+}
+
+/**
  * The pose that turns the object to the absolute angle `deg` about its visual
  * centre (the stored rotation is about the origin, §2): the centre stays put.
  */

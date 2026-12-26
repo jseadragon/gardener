@@ -195,6 +195,8 @@ describe("glossary (docs/GLOSSARY.md)", () => {
   const DENY: Record<"de" | "es" | "fr" | "sv", Array<{ variant: RegExp; use: string }>> = {
     de: [
       { variant: /\bZell/, use: "Feld" },
+      // A square of a square-foot bed is a "Feld" (docs/GLOSSARY.md); "Quadratbeet" stays.
+      { variant: /\bQuadrat(e|en|s)?\b/, use: "Feld" },
     ],
     sv: [
       { variant: /\bcell/i, use: "ruta" },
@@ -232,7 +234,7 @@ describe("glossary (docs/GLOSSARY.md)", () => {
 
   it("the denylist catches the old variants", () => {
     const old = {
-      de: ["eine Zelle belegt", "Zellentage"],
+      de: ["eine Zelle belegt", "Zellentage", "Pflanzen pro Quadrat", "in 4 Quadraten"],
       sv: ["en cell i planeraren", "celldagar"],
       es: ["Eliminar cantero", "días-celda", "Compañeras", "Sembrar en interior"],
       fr: ["Supprimer la parcelle", "dans ce carré", "Grille : 4 cellules", "Semis en intérieur"],
