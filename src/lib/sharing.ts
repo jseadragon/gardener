@@ -1,10 +1,11 @@
 import type { GardenSlice } from "@/store/gardenSlice";
 import type { Bed, CellKey, Garden, Planting } from "@/types/garden";
 import type { Plant } from "@/types/plant";
-import { DEFAULT_METRIC_GRID_CM, effectiveCount, sanitizeCellSize, withCount } from "./plantCounts";
+import { DEFAULT_METRIC_GRID_CM, effectiveCount, plantsInPlanting, sanitizeCellSize, withCount } from "./plantCounts";
 import { cellKey, LIMITS, newPlantingId } from "./plantings";
 
-type SharedCell = [x: number, y: number, plantId: string, plantsPerCell?: number];
+type SharedCount = [plantsPerCell: number, block: number];
+type SharedCell = [x: number, y: number, plantId: string, plantsPerCell?: number, block?: number];
 
 interface SharedGardenTemplate {
   v: 1;
@@ -21,15 +22,16 @@ interface SharedGardenTemplate {
 }
 
 function sharedBed(bed: Bed): SharedGardenTemplate["beds"][number] {
-  const densityById = new Map<string, number>();
+  const counts = new Map<string, SharedCount>();
   for (const planting of bed.plantings) {
     const count = effectiveCount(planting);
-    if (!count || planting.status !== "growing") continue;
-    const density = count.plants / count.cells;
-    const rounded = Math.round(density * 100) / 100;
-    // Keep the full density when two decimals would change the plant total.
     const keys = planting.cells.length;
-    densityById.set(planting.id, rounded > 0 && Math.round(rounded * keys) === Math.round(density * keys) ? rounded : density);
+    if (!count || planting.status !== "growing" || keys === 0) continue;
+    const total = plantsInPlanting(planting, undefined, bed, DEFAULT_METRIC_GRID_CM);
+    const rounded = Math.round((count.plants / count.cells) * 100) / 100;
+    const density = rounded > 0 && Math.round(rounded * keys) === total ? rounded : total / keys;
+    // Keep each planting's rounding and count limit independent on import.
+    counts.set(planting.id, [density, counts.size]);
   }
   const cs = sanitizeCellSize(bed.cellSizeCm);
   return {
@@ -40,10 +42,10 @@ function sharedBed(bed: Bed): SharedGardenTemplate["beds"][number] {
     cs,
     l: cs !== undefined && bed.layout === "squares" ? "squares" : undefined,
     cells: bed.cells.map((cell) => {
-      const density = cell.plantingId === undefined ? undefined : densityById.get(cell.plantingId);
-      const row: SharedCell = [cell.cellX, cell.cellY, cell.plantId];
-      if (density !== undefined) row.push(density);
-      return row;
+      const count = cell.plantingId === undefined ? undefined : counts.get(cell.plantingId);
+      return count
+        ? [cell.cellX, cell.cellY, cell.plantId, ...count]
+        : [cell.cellX, cell.cellY, cell.plantId];
     }),
   };
 }
@@ -106,19 +108,21 @@ interface ShareImportActions extends Pick<GardenSlice, "addGarden" | "addBed" | 
 
 function templatePlantings(rows: SharedCell[], bed: Bed, season: string, grid: number, plantMap?: ReadonlyMap<string, Plant>): Planting[] {
   // The last valid row for a square wins, as in the former setCell import.
-  const byCell = new Map<CellKey, { plantId: string; density?: number }>();
+  const byCell = new Map<CellKey, { plantId: string; density?: number; block?: number }>();
   for (const row of rows) {
     if (!Array.isArray(row)) continue;
-    const [x, y, plantId, rawDensity] = row;
+    const [x, y, plantId, rawDensity, rawBlock] = row;
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= bed.width || y >= bed.height) continue;
     if (typeof plantId !== "string" || !plantId || plantId.length > 64) continue;
     const density = typeof rawDensity === "number" && Number.isFinite(rawDensity) && rawDensity > 0 && rawDensity <= LIMITS.countPlants
       ? rawDensity : undefined;
-    byCell.set(cellKey(x, y), { plantId, density });
+    const block = density !== undefined && typeof rawBlock === "number" && Number.isSafeInteger(rawBlock) && rawBlock >= 0 && rawBlock < LIMITS.linkBedCells
+      ? rawBlock : undefined;
+    byCell.set(cellKey(x, y), { plantId, density, block });
   }
   const blocks = new Map<string, { plantId: string; density?: number; cells: CellKey[] }>();
   for (const [key, row] of byCell) {
-    const blockKey = JSON.stringify([row.plantId, row.density]);
+    const blockKey = JSON.stringify([row.plantId, row.density, row.block]);
     const block = blocks.get(blockKey);
     if (block) block.cells.push(key);
     else blocks.set(blockKey, { ...row, cells: [key] });

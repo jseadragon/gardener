@@ -387,7 +387,7 @@ Older builds show what the stored rows say: one row per key, one plant per row, 
 The link points at the same deployment (`window.location.origin`, `sharing.ts` l.51), so the importer is almost always the current build. The template stays `v: 1` and gains optional fields that an older importer ignores:
 
 - per bed `cs` (cell size in cm) and `l` (`"squares"` / `"free"`), both sanitised like the bed fields (§9);
-- per row an optional fourth element: plants per cell (`plants / cells`, up to two decimals). The importer groups rows by crop and density and writes `withCount`;
+- per row an optional fourth element for plants per cell and a fifth element that groups squares from the same planting. Use two decimals when that keeps the planting total. The importer groups rows by crop, density and planting when present, then writes `withCount`;
 - free beds: `r: [x, y, w, h, plantId, plants?][]` instead of `cells` rows (non-rectangular plantings are split into rectangles for the link), so a full 720-cell bed is a short link. An older importer creates the bed empty.
 
 `importTemplateToStore` also checks `w`/`h` against the link limit (§9), which it does not do today (§15).

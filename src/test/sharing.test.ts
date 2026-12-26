@@ -64,7 +64,7 @@ describe("Garden sharing", () => {
     bed.cells = deriveCells(bed, bed.plantings);
     const token = new URL(generateShareUrl({ ...garden, beds: [bed] })).hash.split("?")[1];
     const template = decodeGardenFromUrl(new URLSearchParams(token).get("t")!)!;
-    expect(template.beds[0]).toMatchObject({ cs: 30.48, l: "squares", cells: [[0, 0, "carrot", 3.33], [1, 0, "carrot", 3.33], [2, 0, "carrot", 3.33], [3, 0, "carrot", 9]] });
+    expect(template.beds[0]).toMatchObject({ cs: 30.48, l: "squares", cells: [[0, 0, "carrot", 3.33, 0], [1, 0, "carrot", 3.33, 0], [2, 0, "carrot", 3.33, 0], [3, 0, "carrot", 9, 1]] });
     const store = createStore<GardenSlice>()(createGardenSlice);
     importTemplateToStore(template, { ...store.getState(), getState: store.getState });
     const imported = store.getState().gardens[0].beds[0];
@@ -87,6 +87,22 @@ describe("Garden sharing", () => {
     const store = createStore<GardenSlice>()(createGardenSlice);
     importTemplateToStore(template, { ...store.getState(), getState: store.getState });
     expect(store.getState().gardens[0].beds[0].plantings[0].count).toEqual({ plants: 1, cells: 250, plantId: "zucchini" });
+  });
+
+  it("preserves the rounded count of each planting when they share a fractional density", () => {
+    const bed = {
+      ...garden.beds[0], layout: "squares" as const, cellSizeCm: 30.48,
+      plantings: [0, 1].map((x) => ({
+        id: `carrot-${x}`, plantId: "carrot", cells: [`${x}-0`], status: "growing" as const,
+        updatedAt: "2026-01-01", count: { plants: 3, cells: 2, plantId: "carrot" },
+      })),
+    };
+    bed.cells = deriveCells(bed, bed.plantings);
+    const template = decodeGardenFromUrl(encodeGardenToUrl({ ...garden, beds: [bed] }))!;
+    const store = createStore<GardenSlice>()(createGardenSlice);
+    importTemplateToStore(template, { ...store.getState(), getState: store.getState });
+    expect(store.getState().gardens[0].beds[0].plantings.map(({ cells, count }) => [cells, count?.plants]))
+      .toEqual([[["0-0"], 2], [["1-0"], 2]]);
   });
 
   it("imports legacy links and drops invalid square sizes and densities", () => {
