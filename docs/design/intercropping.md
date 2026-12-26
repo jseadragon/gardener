@@ -85,6 +85,7 @@ export interface Bed {
 - `findPlanting(bed, id): { planting, layer: "main" | "intercrop" } | null`, memoised per bed (one id map), so callers ask `findPlanting(bed, id)?.layer === "intercrop"`; no separate `isIntercrop`.
 - `withIntercrops(bed, list)`: `fitToBed`, stray `grownAs` removed, cap, field deleted when empty. **No** `resolveDoubleClaims`.
 - `withLayers(bed, plantings, intercrops)`: `withPlantings` for the main layer (unchanged), `withIntercrops` for the other.
+- `layeredPlantings(bed): { planting, layer }[]` (PR 4b), memoised per bed: the one rule for readers that count both layers. The main layer as it is, then every intercrop that `findPlanting` resolves to itself; an intercrop whose id a main planting or an earlier intercrop holds (an unrepaired older-build duplicate) counts nowhere. `intercropSet(bed)` (the counted intercrop objects) and `currentPlantIds(bed)` (rows plus growing intercrops) derive from it.
 
 **Store** (`gardenSlice.ts`), all through `updateBedIn` so the budget check sees both layers:
 
@@ -101,9 +102,13 @@ export interface Bed {
 
 **Readers that count every layer** (switch to `allPlantings`): `gardenPlanTasks`, `useTaskActions` (via `findPlanting`), `bedRotation`, `BedIssueCache.rows`, `bedIssues`, `plannedPlantingForecasts`, `buildAttributionIndex`, `gardenAnalytics`, `bedUseByMonth` (counts a key once already), `gardenSeasonsList`, `planTime.ts` `gardenSeasons` (l.57), `lifecycle.ts` `plansDueBy` and `historySeasonCount`, `useCellTimeInfo.ts` (l.41, l.71) and `CellTimeline.tsx` (l.110; intercrop rows marked), HarvestLog's planting picker, `SeasonTimeline`/`BedTimeline` (intercrop rows marked), `PlannedThisWeek` on Heute, `PlantDetail.tsx` l.274 (where this crop grows).
 
+Readers that need a layer they cannot look up cheaply take it as a parameter (PR 4b): `forecastPlanting(p, bed, ctx, occOf, layer?)` and `plantingIssues(bed, p, ctx, layer?)`. Without it the layer comes from `findPlanting` (a planting that is not stored counts as main); `plantingIssues(…, "intercrop")` checks a prospective intercrop (4c's add flow); analytics passes the layer so it never rebuilds an id map per planting.
+
 **Readers that stay main-only on purpose:** `deriveCells`, `hashCells`, `resolveDoubleClaims`, `joinTarget`, `applyCellsWins`, `plantingsAt`/`bedAt` (they model one crop per key and feed the main layer's density and overlap shares, which intercrops must not change), `takenKeys`/`findFreeSpot`, `suggestPlannedDate` for main plans (an intercrop does not block ground).
 
-**Readers that add intercrops explicitly:** `plantedAreaByPlant` (adds `intercropAreas`, §6), `getHarvestReady` (growing intercrops as extra entries), plant-number labels: `plantsOnRows` gets a sibling `plantsInBed(bed, …)` = rows plus `plantsInPlanting` of growing intercrops, used by `Dashboard.tsx` l.83, `GardenMap.tsx` l.138 and `SiteOverview` (so "3 corn, 9 beans, 4 pumpkins"); `plantsByCrop` likewise for `BedCropList` and `BedOverviewCard.tsx` l.48 (occupancy stays main-only, it measures ground); `Dashboard.tsx` `uniquePlantIds` (l.87) adds growing intercrop crops.
+**Readers that add intercrops explicitly:** `plantedAreaByPlant` (adds `intercropAreas`, §6), `getHarvestReady` (growing intercrops as extra entries), plant-number labels: `plantsOnRows` gets a sibling `plantsInBed(bed, …)` = rows plus `plantsInPlanting` of growing intercrops, used by `Dashboard.tsx` l.83, `GardenMap.tsx` l.138 and `SiteOverview` (so "3 corn, 9 beans, 4 pumpkins"); `plantsByCrop` likewise for `BedCropList` and `BedOverviewCard.tsx` l.48 (occupancy stays main-only, it measures ground); `Dashboard.tsx` `uniquePlantIds` (l.87) adds growing intercrop crops. Also (PR 4b): frost risk (`frostRiskByBed` and the weather alerts' planted crops: growing intercrops with their planting date, the same harvest-window check as rows), the plant number of `BedEditor` and the planner header (`plantsInBed`), `PlantDetail`'s year-plan contexts, `SeasonTimeline` (current crops include growing intercrops; a crop row is marked when it stands in the bed only as an intercrop), and the "in the garden" sets of `PlantList`, `SeedInventory` and `PreservationGuide` (`currentPlantIds`).
+
+**Follow-ups (still main-only, small):** `useSowingAgenda` and `GardenPlanner`'s agenda `plantIds` (crops already in a bed), `TaskCalendar` "generate tasks" (per crop of `bed.cells`), `CommandPalette` bed rows (cell count per crop), `weather/frost.tsx` "anything planted" check, `generateWateringAdvice`'s planted beds.
 
 **Standing alone.** An intercrop starts on top of a main planting (§8), but corn may be cleared before the squash, and a merge may remove the main crop. Requiring overlap would mean deleting or promoting data on a lifecycle event, which older builds would not do anyway. So an intercrop may stand alone; it is drawn the same way, and older builds show that ground as empty and may plant there, which is a valid state for the new build.
 
@@ -150,7 +155,7 @@ jc-23 answered Q6 of the parent document: "each crop is credited with its own nu
 
 - **No share with other layers:** the main layer's area, density pass and time-overlap shares stay as they are (`plantingsAt` and `bedAt` are main-only), and intercrops take no share from each other. A three-sisters bed therefore yields more than its corn alone, which is the point of the method.
 - **No bed cap** for intercrops; the footprint cap bounds each one, so a bed yields from at most (1 + its intercrop layers) × its area, with at most 3 growing intercrops per key (§10).
-- **Where:** `forecastPlanting` takes the intercrop branch when `findPlanting(bed, p.id)?.layer === "intercrop"`: area from `intercropAreaM2`, no density pass, no overlap share, harvest months from `occupancy` as today. `plantedAreaByPlant` adds `intercropAreas(bed)` for growing intercrops after `bedPlantAreas`, whose one-row-per-`cells` contract (`calculateSufficiency`) stays untouched.
+- **Where:** `forecastPlanting` takes the intercrop branch when its `layer` parameter says so, else when `findPlanting(bed, p.id)?.layer === "intercrop"`: area from `intercropAreaM2`, no density pass, no overlap share, harvest months from `occupancy` as today. `plantedAreaByPlant` adds `intercropAreas(bed)` for growing intercrops after `bedPlantAreas`, whose one-row-per-`cells` contract (`calculateSufficiency`) stays untouched.
 
 Worked example, classic 3 × 3 bed at 30 cm (0.81 m²), corn main, beans and pumpkin as intercrops on all 9 cells, no counts:
 
@@ -169,6 +174,8 @@ Nine pumpkins on 0.81 m² is the default "one plant per cell" of classic beds; t
 - **New issue `intercropAntagonist`** (warning): it shares keys and time with an antagonist in either layer, checked both ways (`antagonists` in `plants.json`; beans and onion, for example). Companion pairs get no message, so three sisters stay quiet.
 - **Neighbour analysis:** the classic 8-neighbourhood (`placementValidation.ts`) stays main-only. The free-bed editor's per-planting analysis (3b) takes growing intercrops as sources too, but skips pairs that share keys (the two checks above cover those).
 - **Rotation:** every layer counts as predecessor and is checked itself (`bedRotation`, `rotationIssues` via `BedIssueCache.rows`). Beans as an intercrop after beans as a main crop warn like any legume after a legume.
+- **`sameSeasonFamily` and intercrops (PR 4b):** the rule is about succession within a season (brassica after brassica). A pair in which at least one planting is an intercrop and which stands at the same time (shares a day) is no succession, so it gets no `sameSeasonFamily`; `intercropSameCrop` speaks for a same-crop pair. A same-family crop that follows after the other was cleared still gets it, in either layer.
+- **Which planting warns:** both plantings of a pair get `intercropSameCrop` / `intercropAntagonist`, like `overlap`, so the main crop's cell shows it before intercrops can be selected (4c).
 
 ## 8. UI
 

@@ -734,6 +734,9 @@
       "canvasLabel": "{{name}}, free bed, {{size}}",
       "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} plant",
       "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plants"
+    },
+    "intercrop": {
+      "label": "Intercrop"
     }
   },
   "plants": {
@@ -2500,6 +2503,8 @@
     "rotationBreak_other": "Same plant family as {{other}} here {{count}} seasons ago – this family needs a break of {{years}} years",
     "rotationOrder": "Heavy feeder after heavy feeders – medium feeders would suit this spot better",
     "sameSeasonFamily": "{{other}} of the same plant family already grew here this season",
+    "intercropSameCrop": "{{plant}} already grows on this ground – the same crop as an intercrop counts its yield twice",
+    "intercropAntagonist": "{{plant}} and {{other}} inhibit each other on the same ground",
     "tooDense": "{{plant}}: {{perSquare}} per square, denser than the spacing allows"
   },
   "advisor": {

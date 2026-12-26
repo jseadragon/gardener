@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useScrollFade } from "@/components/ui/useScrollFade";
 import type { Plant, PlantCategory } from "@/types/plant";
+import { currentPlantIds } from "@/lib/layers";
 
 type CategoryFilter = PlantCategory | "all" | "now";
 const categories: CategoryFilter[] = ["all", "now", "vegetable", "fruit", "berry", "herb", "flower"];
@@ -53,7 +54,8 @@ export function PlantList() {
 
   const plantedIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const g of gardens) for (const b of g.beds) for (const c of b.cells) ids.add(c.plantId);
+    // Both layers: growing intercrops are in the garden too (design intercropping §4).
+    for (const g of gardens) for (const b of g.beds) for (const id of currentPlantIds(b)) ids.add(id);
     return ids;
   }, [gardens]);
 

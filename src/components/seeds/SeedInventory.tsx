@@ -27,6 +27,7 @@ import { useToast, useConfirmDelete } from "@/components/ui/Toast";
 import { PlantCombobox } from "@/components/records/PlantCombobox";
 import { useAddFromUrl, type AddParams } from "@/components/records/useAddFromUrl";
 import { varietyPlaceholder } from "@/data/varietyExamples";
+import { currentPlantIds } from "@/lib/layers";
 
 const CURRENT_YEAR = new Date().getFullYear();
 const UNITS: SeedUnit[] = ["packets", "grams", "seeds"];
@@ -97,7 +98,8 @@ export function SeedInventory() {
   // Perennials (rosemary, thyme, berries…) are already in the ground.
   const missing = useMemo(() => {
     const planted = new Set<string>();
-    for (const g of gardens) for (const b of g.beds) for (const c of b.cells) planted.add(c.plantId);
+    // Both layers: growing intercrops are in the garden too (design intercropping §4).
+    for (const g of gardens) for (const b of g.beds) for (const id of currentPlantIds(b)) planted.add(id);
     const stocked = new Set(seeds.map((s) => s.plantId));
     return [...planted]
       .filter((id) => !stocked.has(id) && needsNewStock(plantMap.get(id)))

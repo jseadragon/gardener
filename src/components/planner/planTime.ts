@@ -6,6 +6,7 @@ import { addMonths, endOfMonth, format, startOfDay, startOfMonth } from "date-fn
 import type { Garden } from "@/types/garden";
 import { plantingSeason, seasonOf, seasonStart, type OccupancyCtx } from "@/lib/occupancy";
 import { seasonFrost } from "@/lib/season";
+import { layeredPlantings } from "@/lib/layers";
 
 const AT_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -49,12 +50,12 @@ export function seasonOpeningMonth(season: number, ctx: Pick<OccupancyCtx, "toda
   return startOfMonth(seasonOf(frost, ctx.locationLat) === season ? frost : start);
 }
 
-/** Seasons the year select offers: every season with history or plans in the garden, plus this and next season. */
+/** Seasons the year select offers: every season with history or plans in the garden (both layers), plus this and next season. */
 export function gardenSeasons(garden: Garden | undefined, ctx: OccupancyCtx): number[] {
   const current = seasonOf(ctx.today, ctx.locationLat);
   const set = new Set<number>([current, current + 1]);
   for (const bed of garden?.beds ?? []) {
-    for (const p of bed.plantings ?? []) {
+    for (const { planting: p } of layeredPlantings(bed)) {
       const s = plantingSeason(p, ctx);
       if (s !== null) set.add(s);
     }

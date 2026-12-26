@@ -19,6 +19,7 @@ import { forecastPlanting, type ForecastCtx } from "@/lib/sufficiency";
 import { isPerennial } from "@/lib/season";
 import { toDate } from "@/lib/format";
 import { bedCellCm } from "@/lib/plantCounts";
+import { intercropSet, layeredPlantings } from "@/lib/layers";
 
 export type AnalyticsCtx = ForecastCtx;
 
@@ -111,12 +112,12 @@ export function attributionWindow(occ: Occupancy, planting: Planting): { start: 
   return { start, end: occ.slackEnd ? Math.max(start, dayNo(occ.slackEnd)) : Infinity };
 }
 
-/** Builds the attribution index of a garden's beds (pass a shared cachedOccupancy() to reuse occupancies). */
+/** Builds the attribution index of a garden's beds, both layers (pass a shared cachedOccupancy() to reuse occupancies). */
 export function buildAttributionIndex(beds: Bed[], ctx: AnalyticsCtx, occOf: OccupancyOf = cachedOccupancy()): AttributionIndex {
   const byId = new Map<string, AttributionCandidate>();
   const byBedPlant = new Map<string, AttributionCandidate[]>();
   for (const bed of beds) {
-    for (const p of bed.plantings ?? []) {
+    for (const { planting: p } of layeredPlantings(bed)) {
       const occ = occOf(p, bed, ctx);
       const w = attributionWindow(occ, p);
       if (!w) continue;
@@ -308,8 +309,9 @@ function seasonMonths(season: number, locationLat: number | null): Array<{ year:
 }
 
 /**
- * Bed use per month (design §6.3): cell-days occupied by any planting (a
- * cell held by two plantings on one day counts once) ÷ usable cell-days.
+ * Bed use per month (design §6.3): cell-days occupied by any planting of
+ * either layer (a cell held by two plantings on one day counts once, so an
+ * intercrop on a main crop's cells adds nothing) ÷ usable cell-days.
  * Cell-days are counted in cells of the global size, so a bed with its own
  * cell size (lib/plantCounts.ts bedCellCm) weighs by its area.
  * Paths and keys outside the bed's current size are excluded; the current
@@ -335,7 +337,7 @@ export function bedUseByMonth(beds: Bed[], season: number, ctx: AnalyticsCtx, oc
     months.forEach((m, i) => { usable[i] += count * (m.to - m.from) * weight; });
     // Per key: the intervals (clipped to the season) of the plantings that hold it.
     const byKey = new Map<CellKey, Array<[number, number]>>();
-    for (const p of bed.plantings ?? []) {
+    for (const { planting: p } of layeredPlantings(bed)) {
       if (isSkippedPlan(p)) continue;
       const occ = occOf(p, bed, ctx);
       if (!occ.start) continue;
@@ -512,7 +514,7 @@ export function gardenAnalytics(garden: Garden, harvests: HarvestEntry[], ctx: A
   /** season → plantings counted in it. */
   const bySeason = new Map<number, Array<{ planting: Planting; bed: Bed }>>();
   for (const bed of garden.beds) {
-    for (const p of bed.plantings ?? []) {
+    for (const { planting: p } of layeredPlantings(bed)) {
       plantingById.set(p.id, { planting: p, bed });
       const occ = occOf(p, bed, ctx);
       for (const s of seasonsOf(p, occ, ctx.plantMap.get(p.plantId), ctx, current)) {
@@ -545,7 +547,10 @@ export function gardenAnalytics(garden: Garden, harvests: HarvestEntry[], ctx: A
   const forecastOf = (p: Planting, bed: Bed) => {
     let f = forecastCache.get(p);
     if (!f) {
-      const fc = forecastPlanting(p, timeNeighbours(bed, p, ctx, occOf), ctx, occOf);
+      // An intercrop's forecast reads no other planting, so it needs no time neighbours.
+      const fc = intercropSet(bed).has(p)
+        ? forecastPlanting(p, bed, ctx, occOf, "intercrop")
+        : forecastPlanting(p, timeNeighbours(bed, p, ctx, occOf), ctx, occOf, "main");
       f = fc ? { kg: fc.kg, areaM2: fc.areaM2 } : { kg: 0, areaM2: 0 };
       forecastCache.set(p, f);
     }

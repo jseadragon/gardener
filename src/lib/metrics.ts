@@ -22,7 +22,8 @@ import type { Animal, AnimalProduct, FeedEntry, HealthEvent, ProductType } from 
 import { ANNUAL_YIELD, EGG_WEIGHT_KG_BY_ANIMAL, PRODUCT_NUTRITION } from "@/types/animal";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import { getPhaseWindows } from "@/lib/season";
-import { bedCellCm, plantAreaM2, plantingKeyAreaM2, plantingLayout } from "@/lib/plantCounts";
+import { layeredPlantings } from "@/lib/layers";
+import { bedCellCm, intercropAreaM2, plantAreaM2, plantingKeyAreaM2, plantingLayout } from "@/lib/plantCounts";
 
 // ------------------------------------------------------------------ prices
 
@@ -140,19 +141,55 @@ export function bedPlantAreas(
   return factor === 1 ? raw : raw.map((r) => ({ plantId: r.plantId, areaM2: r.areaM2 * factor }));
 }
 
-/** Expected yield of a bed in kg (bedPlantAreas × expected kg/m²). */
-export function bedForecastKg(bed: Parameters<typeof bedPlantAreas>[0], plantMap: Map<string, Plant>, gridCellSizeCm: number): number {
-  return bedPlantAreas(bed, plantMap, gridCellSizeCm).reduce((s, r) => s + r.areaM2 * (plantMap.get(r.plantId)?.expectedYieldKgPerM2 ?? 0), 0);
+/**
+ * Credited growing area of every growing intercrop of a bed (design
+ * intercropping §6), one entry per intercrop in layer order: intercropAreaM2,
+ * with no share against other layers and no bed cap. Kept apart from
+ * bedPlantAreas, whose one-row-per-`bed.cells` contract calculateSufficiency
+ * relies on. Empty for a bed without intercrops.
+ */
+export function intercropAreas(
+  bed: Bed,
+  plantMap: Map<string, Plant> | null,
+  gridCellSizeCm: number,
+): Array<{ plantId: string; areaM2: number; plantedDate?: string }> {
+  if (!Array.isArray(bed.intercrops) || bed.intercrops.length === 0) return [];
+  const out: Array<{ plantId: string; areaM2: number; plantedDate?: string }> = [];
+  // The intercrops layeredPlantings counts (one rule for every reader, design intercropping §4).
+  for (const { planting: p, layer } of layeredPlantings(bed)) {
+    if (layer !== "intercrop" || p.status !== "growing" || !Array.isArray(p.cells)) continue;
+    const areaM2 = intercropAreaM2(p, plantMap?.get(p.plantId), bed, gridCellSizeCm);
+    if (areaM2 <= 0) continue;
+    out.push(p.plantedDate !== undefined ? { plantId: p.plantId, areaM2, plantedDate: p.plantedDate } : { plantId: p.plantId, areaM2 });
+  }
+  return out;
+}
+
+/** Credited growing area of a bed's current crops, both layers: bedPlantAreas, then intercropAreas. */
+export function bedCropAreas(
+  bed: Bed,
+  plantMap: Map<string, Plant> | null,
+  gridCellSizeCm: number,
+): Array<{ plantId: string; areaM2: number }> {
+  const main = bedPlantAreas(bed, plantMap, gridCellSizeCm);
+  const ic = intercropAreas(bed, plantMap, gridCellSizeCm);
+  return ic.length === 0 ? main : [...main, ...ic];
+}
+
+/** Expected yield of a bed in kg (bedCropAreas × expected kg/m²: both layers). */
+export function bedForecastKg(bed: Parameters<typeof bedCropAreas>[0], plantMap: Map<string, Plant>, gridCellSizeCm: number): number {
+  return bedCropAreas(bed, plantMap, gridCellSizeCm).reduce((s, r) => s + r.areaM2 * (plantMap.get(r.plantId)?.expectedYieldKgPerM2 ?? 0), 0);
 }
 
 /**
- * Credited growing area per plant id in m² (all gardens, all beds), see
- * bedPlantAreas. Without `plants` every plant counts as one cell.
+ * Credited growing area per plant id in m² (all gardens, all beds, both
+ * layers), see bedPlantAreas and intercropAreas. Without `plants` every plant
+ * counts as one cell.
  */
 export function plantedAreaByPlant(gardens: Garden[], gridCellSizeCm: number, plants?: Plant[] | Map<string, Plant>): Record<string, number> {
   const plantMap = plants ? (plants instanceof Map ? plants : new Map(plants.map((p) => [p.id, p]))) : null;
   const area: Record<string, number> = {};
-  for (const g of gardens) for (const b of g.beds) for (const r of bedPlantAreas(b, plantMap, gridCellSizeCm)) {
+  for (const g of gardens) for (const b of g.beds) for (const r of bedCropAreas(b, plantMap, gridCellSizeCm)) {
     area[r.plantId] = (area[r.plantId] ?? 0) + r.areaM2;
   }
   return area;
@@ -672,7 +709,7 @@ export function getSelfSufficiency(input: {
     for (const g of input.gardens)
       for (const b of g.beds) {
         const protection = getFrostProtectionWeeks(b);
-        for (const r of bedPlantAreas(b, plantMap, input.gridCellSizeCm)) {
+        for (const r of bedCropAreas(b, plantMap, input.gridCellSizeCm)) {
           const p = plantMap.get(r.plantId);
           if (!p) continue;
           const [start, end] = harvestWindow(p, frost, protection, year);

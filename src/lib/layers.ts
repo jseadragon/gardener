@@ -51,6 +51,56 @@ export function findPlanting(bed: Bed, id: string): { planting: Planting; layer:
   return byId.get(id) ?? null;
 }
 
+/** A planting of the bed with the layer that holds it. */
+export interface LayeredPlanting {
+  planting: Planting;
+  layer: Layer;
+}
+
+const layeredCache = new WeakMap<Bed, LayeredPlanting[]>();
+
+/**
+ * Every planting of the bed with its layer, the one rule for readers that
+ * count both layers (design intercropping §4): the main layer as it is, then
+ * each intercrop that findPlanting resolves to itself. An intercrop whose id
+ * a main planting (or an earlier intercrop) already holds, a duplicate the
+ * load-time dedupeIds has not repaired yet, is left out, so readers agree
+ * with findPlanting. Memoised per bed object.
+ */
+export function layeredPlantings(bed: Bed): LayeredPlanting[] {
+  let out = layeredCache.get(bed);
+  if (!out) {
+    const list: LayeredPlanting[] = (Array.isArray(bed.plantings) ? bed.plantings : []).map((planting) => ({ planting, layer: "main" as const }));
+    for (const p of bedIntercrops(bed)) if (findPlanting(bed, p.id)?.planting === p) list.push({ planting: p, layer: "intercrop" });
+    out = list;
+    layeredCache.set(bed, out);
+  }
+  return out;
+}
+
+/** The intercrops of the bed that layeredPlantings counts, as a set of planting objects. Memoised per bed object. */
+const intercropSetCache = new WeakMap<Bed, ReadonlySet<Planting>>();
+export function intercropSet(bed: Bed): ReadonlySet<Planting> {
+  let set = intercropSetCache.get(bed);
+  if (!set) {
+    set = new Set(layeredPlantings(bed).flatMap((e) => (e.layer === "intercrop" ? [e.planting] : [])));
+    intercropSetCache.set(bed, set);
+  }
+  return set;
+}
+
+/**
+ * The crops in the bed now: its rows (`bed.cells`, the main layer) and the
+ * growing intercrops layeredPlantings counts, rows first. For the "in the
+ * garden" checks (plant list, seeds, preservation).
+ */
+export function currentPlantIds(bed: Bed): string[] {
+  const ids = new Set<string>();
+  for (const c of Array.isArray(bed.cells) ? bed.cells : []) ids.add(c.plantId);
+  for (const e of layeredPlantings(bed)) if (e.layer === "intercrop" && e.planting.status === "growing") ids.add(e.planting.plantId);
+  return [...ids];
+}
+
 /** The plantings of one layer of the bed. */
 export function layerOf(bed: Bed, layer: Layer): Planting[] {
   return layer === "main" ? bed.plantings : bedIntercrops(bed);

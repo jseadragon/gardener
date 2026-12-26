@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { addDays, format, startOfDay } from "date-fns";
 import type { Bed } from "@/types/garden";
 import { bedIssues, isSkippedPlan, type bedAt, type OccupancyCtx, type PlantingIssue } from "@/lib/occupancy";
+import { findPlanting, layeredPlantings } from "@/lib/layers";
 import { useFormat } from "@/hooks/useFormat";
 import { usePlantName } from "@/hooks/usePlantName";
 import { useIssueText } from "@/hooks/useIssueText";
@@ -38,10 +39,9 @@ export function useCellTimeInfo(openBed: Bed | null, view: ReturnType<typeof bed
     const out = new Map<string, CellTimeInfo>();
     if (!openBed) return out;
     if (view) {
-      const byId = new Map(openBed.plantings.map((p) => [p.id, p]));
       for (const cell of view.bed.cells) {
         const key = `${cell.cellX}-${cell.cellY}`;
-        const p = cell.plantingId ? byId.get(cell.plantingId) : undefined;
+        const p = cell.plantingId ? findPlanting(openBed, cell.plantingId)?.planting : undefined;
         const status = view.status.get(key);
         if (!p || !status) continue;
         const statusText = status === "planned"
@@ -62,13 +62,13 @@ export function useCellTimeInfo(openBed: Bed | null, view: ReturnType<typeof bed
       }
       return out;
     }
-    // Now: empty cells show plans due within GHOST_DAYS (or overdue) as a ghost.
+    // Now: empty cells show plans of either layer due within GHOST_DAYS (or overdue) as a ghost.
     const today = startOfDay(ctx.today);
     const todayIso = isoDay(today);
     const taken = new Set(openBed.cells.map((c) => `${c.cellX}-${c.cellY}`));
     const paths = new Set(openBed.paths ?? []);
     const horizon = isoDay(addDays(today, GHOST_DAYS));
-    const plans = openBed.plantings
+    const plans = layeredPlantings(openBed).map((e) => e.planting)
       .filter((p) => p.status === "planned" && p.plannedDate && p.plannedDate <= horizon)
       .sort((a, b) => a.plannedDate!.localeCompare(b.plannedDate!));
     for (const p of plans) {

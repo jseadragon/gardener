@@ -5,6 +5,7 @@ import { SeasonTimeline } from "@/components/calendar/SeasonTimeline";
 import { useStore } from "@/store";
 import type { Bed, Garden, Planting } from "@/types/garden";
 import { EPOCH, withPlantings } from "@/lib/plantings";
+import { withIntercrops } from "@/lib/layers";
 
 const initialState = useStore.getState();
 
@@ -128,5 +129,22 @@ describe("SeasonTimeline past years: successions", () => {
     const section = screen.getByRole("heading", { name: "calendar.pastYear · 1" }).closest("section")!;
     const item = within(section).getByText("lettuce").closest("li")!;
     expect(within(item).getAllByText("calendar.inBedRange")).toHaveLength(2);
+  });
+});
+
+describe("SeasonTimeline with intercrops (design intercropping §4)", () => {
+  it("lists a crop that stands in the bed only as an intercrop, marked, from its own planting date", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 6, 20, 10));
+    const main = withPlantings({ id: "b", name: "Beet", x: 0, y: 0, width: 2, height: 2, environmentType: "outdoor_bed", cells: [], plantings: [] } as unknown as Bed, [
+      { id: "corn", plantId: "corn", cells: ["0-0", "1-0"], status: "growing", plantedDate: "2026-05-20", plannedDate: "2026-05-20", updatedAt: EPOCH },
+    ]);
+    const bed = withIntercrops(main, [{ id: "beans", plantId: "bean", cells: ["0-0"], status: "growing", plantedDate: "2026-05-27", plannedDate: "2026-05-27", updatedAt: EPOCH }]);
+    useStore.setState({ gardens: [{ id: "g", name: "G", season: "2026", createdAt: "2026-01-01", updatedAt: EPOCH, beds: [bed] } as Garden], lastFrostDate: "2026-05-15" });
+    render(<MemoryRouter><SeasonTimeline /></MemoryRouter>);
+    // Bean harvest (50–65 days after 27 May) is open on 20 Jul: the row is "now", marked as intercrop.
+    const section = screen.getByRole("heading", { name: /^calendar\.nowDue/ }).closest("section")!;
+    expect(within(section).getByText("bean · planner.intercrop.label")).toBeInTheDocument();
+    expect(within(section).queryByText("corn · planner.intercrop.label")).toBeNull();
   });
 });

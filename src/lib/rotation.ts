@@ -8,6 +8,7 @@
 import type { Bed, Garden, Planting } from "@/types/garden";
 import { familyOf, rotationGroups, type PlantFamily } from "@/data/plantFamilies";
 import { isPerennial } from "@/lib/season";
+import { layeredPlantings } from "@/lib/layers";
 import {
   bedIssues,
   bedRotates,
@@ -77,7 +78,8 @@ function familiesOf(rows: Planting[], ctx: OccupancyCtx, season: number): Season
 
 /**
  * The rotation view of one bed around today's season (seasonOf, so south of
- * the equator a season runs July to June). The status comes from the
+ * the equator a season runs July to June). Every layer counts (design
+ * intercropping §7): an intercrop is a predecessor and is checked itself. The status comes from the
  * rotation* issues of this and next season's crops (cleared ones of this
  * season included), computed by bedIssues.
  */
@@ -86,7 +88,7 @@ export function bedRotation(bed: Bed, ctx: OccupancyCtx): BedRotation {
   const bySeason = new Map<number, Planting[]>();
   const seasonById = new Map<string, number>();
   const byId = new Map<string, Planting>();
-  for (const p of bed.plantings) {
+  for (const { planting: p } of layeredPlantings(bed)) {
     byId.set(p.id, p);
     if (isSkippedPlan(p)) continue;
     const s = plantingSeason(p, ctx);
@@ -103,7 +105,7 @@ export function bedRotation(bed: Bed, ctx: OccupancyCtx): BedRotation {
   // Pots and windowsills do not rotate: the soil is renewed. Perennials are
   // exempt per planting (occupancy.ts), so a bed with asparagus still checks its annuals.
   const fixed: BedRotation["fixed"] = bedRotates(bed) ? null : "container";
-  const hasPerennials = bed.plantings.some((p) => {
+  const hasPerennials = layeredPlantings(bed).some(({ planting: p }) => {
     if (p.status === "cleared") return false;
     const plant = ctx.plantMap.get(p.plantId);
     return !!plant && isPerennial(plant);

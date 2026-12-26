@@ -5,6 +5,7 @@ import { CalendarClock, CalendarDays, CalendarPlus, Check, CircleSlash, Info, Sp
 import type { Bed, Planting } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { EPOCH } from "@/lib/plantings";
+import { layeredPlantings } from "@/lib/layers";
 import { isFutureGrowing } from "@/lib/lifecycle";
 import { occupancy, plantingIssues, suggestPlannedDate, type OccupancyCtx, type PlantingIssue } from "@/lib/occupancy";
 import { suitsEnvironment } from "@/lib/season";
@@ -105,23 +106,25 @@ export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, plan
   };
 
   const todayIso = iso(startOfDay(ctx.today));
+  // Both layers (design intercropping §4); intercrop rows say so.
   const rows = useMemo(() => {
     const today = startOfDay(ctx.today);
-    const list = bed.plantings
-      .filter((p) => p.cells.includes(cellKey))
-      .map((p) => {
+    const list = layeredPlantings(bed)
+      .filter((e) => e.planting.cells.includes(cellKey))
+      .map(({ planting: p, layer }) => {
         const occ = occupancy(p, bed, ctx);
         const status = plantingRowStatus(p, today);
+        const intercrop = layer === "intercrop";
         const issues = p.status === "cleared"
           ? []
-          : plantingIssues(bed, p, ctx).filter((i) => !i.cells || i.cells.includes(cellKey));
-        return { p, occ, status, issues };
+          : plantingIssues(bed, p, ctx, intercrop ? "intercrop" : "main").filter((i) => !i.cells || i.cells.includes(cellKey));
+        return { p, occ, status, issues, intercrop };
       });
     return list.sort((a, b) => (a.occ.start?.getTime() ?? 0) - (b.occ.start?.getTime() ?? 0) || a.p.id.localeCompare(b.p.id));
   }, [bed, cellKey, ctx]);
 
-  // "Plan next crop" follows the latest planting that still holds the cell.
-  const predecessor = rows.toReversed().find((r) => r.p.status !== "cleared") ?? null;
+  // "Plan next crop" follows the latest main planting that still holds the cell (an intercrop does not block ground).
+  const predecessor = rows.toReversed().find((r) => r.p.status !== "cleared" && !r.intercrop) ?? null;
   const blockKeys = predecessor ? predecessor.p.cells : [cellKey];
   const keys = onlyCell || blockKeys.length <= 1 ? [cellKey] : blockKeys;
   const predecessorEnd = predecessor?.occ.end ?? null;
@@ -133,7 +136,7 @@ export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, plan
         <p className="text-sm text-gray-500 dark:text-gray-400">{t("planner.plan.timelineEmpty")}</p>
       ) : (
         <ol className="divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-white/5 dark:border-white/10">
-          {rows.map(({ p, occ, status, issues }) => {
+          {rows.map(({ p, occ, status, issues, intercrop }) => {
             const { tone, icon } = PLANTING_STATUS[status];
             const dateText = status === "planned" || status === "overdue"
               ? t("planner.plan.from", { date: formatDate(p.plannedDate!, "short") })
@@ -154,7 +157,11 @@ export const CellTimeline = memo(function CellTimeline({ bed, cellKey, ctx, plan
                     <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">
                       {cropLabel(getPlantName(p.plantId), p.variety)}
                     </span>
-                    {dateText && <span className="block text-xs text-gray-500 dark:text-gray-400">{dateText}</span>}
+                    {(dateText || intercrop) && (
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        {[intercrop ? t("planner.intercrop.label") : null, dateText].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
                   </span>
                   <Badge tone={tone} icon={icon}>{t(`planner.plan.status.${status}`)}</Badge>
                 </div>

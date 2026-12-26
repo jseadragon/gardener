@@ -80,7 +80,7 @@ export function useBedStatus(garden: Garden, now: Date, harvestReady: HarvestRea
 
 /**
  * A bed's accessible name on the dashboard map: name · plants · ripe · tasks · frost (both modes).
- * `plants` is the bed's plant number (lib/plantCounts.ts plantsOnRows).
+ * `plants` is the bed's plant number, both layers (lib/plantCounts.ts plantsInBed).
  */
 export function bedMapLabel(bed: Bed, plants: number, s: SiteBedStatus | undefined, t: TFunction, plantName: (id: string) => string): string {
   return [
