@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn";
 import { familyColors, familyOf } from "@/data/plantFamilies";
 import { useFormat } from "@/hooks/useFormat";
 import { bedLayout, DEFAULT_METRIC_GRID_CM, plantsPerKey } from "@/lib/plantCounts";
+import type { IntercropMark } from "@/lib/intercropMarks";
 
 /**
  * Cell tint = the crop's family (same colours as the crop-rotation legend):
@@ -89,6 +90,14 @@ interface CellProps {
   perSquare?: number;
   /** perSquare formatted for the badge ("16", "3,3"). */
   perSquareText?: string;
+  /** The first intercrop the cell shows (design intercropping §8.1); absent = no chip. */
+  intercrop?: Plant;
+  /** How many more intercrops the cell shows ("+n" from 56 px). */
+  intercropMore?: number;
+  /** The first intercrop is not growing (a plan, or cleared in a past month): the chip fades. */
+  intercropFaded?: boolean;
+  /** The cell belongs to the selected intercrop: an inset sky ring. */
+  intercropSelected?: boolean;
 }
 
 /** Plants per square drawn as an n × n dot pattern when the number is a perfect square (4, 9, 16). */
@@ -110,10 +119,40 @@ function DotPattern({ n }: { n: number }) {
 
 /** Squares smaller than this show only the icon: the count is in the name and the inspector. */
 const COUNT_MIN_CELL = 44;
+/** Intercrop chip (design intercropping §8.1): "+n" from this cell size, the icon alone from CHIP_ICON_CELL, a dot below. */
+const CHIP_MORE_CELL = 56;
+const CHIP_ICON_CELL = 44;
+
+/**
+ * The intercrop chip, centred on the bottom edge between the plan badge (bottom left) and the notes badge (bottom
+ * right): the first intercrop's icon in a 16 px pill, "+n" for more from 56 px cells, the icon alone from 44 px, a 6 px
+ * dot below. Shape and icon carry it, not colour; the names are in the cell's accessible name.
+ */
+function IntercropChip({ plant, more, faded, cellSize }: { plant: Plant; more: number; faded: boolean; cellSize: number }) {
+  if (cellSize < CHIP_ICON_CELL) {
+    return <span aria-hidden="true" data-intercrop-chip="dot" className={cn("absolute bottom-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-gray-700 ring-1 ring-white dark:bg-gray-200 dark:ring-gray-900", faded && "opacity-55")} />;
+  }
+  const showMore = more > 0 && cellSize >= CHIP_MORE_CELL;
+  return (
+    <span
+      aria-hidden="true"
+      data-intercrop-chip={showMore ? "more" : "icon"}
+      className={cn(
+        "absolute -bottom-1 left-1/2 flex h-4 min-w-4 -translate-x-1/2 items-center justify-center gap-px rounded-full bg-white shadow-xs ring-1 ring-gray-200 dark:bg-gray-800 dark:ring-white/10",
+        showMore && "pr-1 pl-0.5",
+      )}
+    >
+      <span className={cn("flex", faded && "opacity-55")}>
+        <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={12} />
+      </span>
+      {showMore && <span className="text-[11px] leading-4 font-semibold text-gray-700 tabular-nums dark:text-gray-200">+{more}</span>}
+    </span>
+  );
+}
 
 const PlannerCell = memo(function PlannerCell({
   bedId, x, y, plant, label, title, hasNotes, isPath, mode, hint, conflict, selected, cellSize, iconSize, onActivate,
-  status, ghost, timeWarning, handover, perSquare, perSquareText,
+  status, ghost, timeWarning, handover, perSquare, perSquareText, intercrop, intercropMore = 0, intercropFaded = false, intercropSelected = false,
 }: CellProps) {
   const { setNodeRef, isOver } = useDroppable({ id: `cell-${bedId}-${x}-${y}`, data: { bedId, x, y } });
   const empty = !plant && !isPath;
@@ -206,6 +245,9 @@ const PlannerCell = memo(function PlannerCell({
           <NotebookText size={10} />
         </span>
       )}
+      {intercrop && !isPath && <IntercropChip plant={intercrop} more={intercropMore} faded={intercropFaded} cellSize={cellSize} />}
+      {/* Its own layer: the conflict shadow is an inline box-shadow and would hide a ring class on the cell. */}
+      {intercropSelected && <span aria-hidden="true" data-intercrop-selected className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-sky-600 ring-inset dark:ring-sky-400" />}
     </button>
   );
 });
@@ -224,6 +266,10 @@ interface EditableGridProps {
   timeInfo?: Map<string, CellTimeInfo>;
   /** The global cell size (Settings); square beds read their own. */
   gridCellSizeCm?: number;
+  /** Intercrops per key as the viewed time shows them (lib/intercropMarks); absent = none. */
+  intercrops?: Map<string, IntercropMark[]>;
+  /** Keys of the selected intercrop (inset sky ring). */
+  intercropKeys?: ReadonlySet<string>;
 }
 
 const GAP = 4;
@@ -257,9 +303,9 @@ export function heightBoundBedWidth(cols: number, rows: number): number {
 }
 
 /** The bed grid in the editor: every cell is a button and a drop target. */
-export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, getPlantName, mode, hints, conflicts, selectedKey, zoom, onActivate, timeInfo, gridCellSizeCm = DEFAULT_METRIC_GRID_CM }: EditableGridProps) {
+export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, getPlantName, mode, hints, conflicts, selectedKey, zoom, onActivate, timeInfo, gridCellSizeCm = DEFAULT_METRIC_GRID_CM, intercrops, intercropKeys }: EditableGridProps) {
   const { t } = useTranslation();
-  const { formatNumber } = useFormat();
+  const { formatNumber, formatList } = useFormat();
   const squares = bedLayout(bed) === "squares";
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -309,20 +355,28 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
       const conflictText = conflict ? t("planner.conflictWith", { plants: conflict.partners.map(getPlantName).join(", ") }) : "";
       // "Lettuce, planned from 12 Aug, overlaps radish by 6 days, row 1, column 2"
       const timeParts = info ? [info.statusText, info.issueText, info.alsoText] : [];
+      // Intercrops (design intercropping §8.3): "Corn, with Bean and Pumpkin as intercrops"; an empty cell appends them.
+      const marks = isPath ? undefined : intercrops?.get(key);
+      const icNames = marks ? [...new Set(marks.map((m) => getPlantName(m.planting.plantId)))] : [];
+      const icList = icNames.length > 0 ? formatList(icNames) : "";
+      const nameWithIc = icList ? t("planner.intercrop.a11yCell", { plant: name, list: icList, count: icNames.length }) : name;
+      const emptyText = t(squares ? "planner.emptySquare" : "planner.emptyCell", { position: pos });
+      const icAlone = icList ? t("planner.intercrop.a11yAlone", { list: icList, count: icNames.length }) : "";
       const label = isPath
         ? `${t("planner.path")}, ${pos}`
         : plant
-          ? [name, cell?.variety, countText, ...timeParts, pos, conflictText].filter(Boolean).join(", ")
+          ? [nameWithIc, cell?.variety, countText, ...timeParts, pos, conflictText].filter(Boolean).join(", ")
           : ghost
-            ? [t(squares ? "planner.emptySquare" : "planner.emptyCell", { position: pos }), getPlantName(ghost.id), ...timeParts].filter(Boolean).join(", ")
-            : t(squares ? "planner.emptySquare" : "planner.emptyCell", { position: pos });
+            ? [emptyText, getPlantName(ghost.id), ...timeParts, icAlone].filter(Boolean).join(", ")
+            : [emptyText, icAlone].filter(Boolean).join(", ");
       const title = isPath
         ? t("planner.path")
         : plant
-          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), countText, ...timeParts, conflictText, cell?.notes ?? ""].filter(Boolean).join("\n")
+          ? [name + (cell?.variety ? ` (${cell.variety})` : ""), countText, ...timeParts, conflictText, icAlone, cell?.notes ?? ""].filter(Boolean).join("\n")
           : ghost
-            ? [pos, getPlantName(ghost.id), ...timeParts].filter(Boolean).join("\n")
-            : pos;
+            ? [pos, getPlantName(ghost.id), ...timeParts, icAlone].filter(Boolean).join("\n")
+            : [pos, icAlone].filter(Boolean).join("\n");
+      const firstIc = marks?.[0];
       cells.push(
         <PlannerCell
           key={key}
@@ -337,7 +391,8 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
           mode={mode}
           hint={hints?.get(key)}
           conflict={conflict}
-          selected={selectedKey === key}
+          // A selected intercrop carries the sky ring instead of the main selection ring.
+          selected={selectedKey === key && !intercropKeys}
           cellSize={cellSize}
           iconSize={iconSize}
           onActivate={onActivate}
@@ -347,6 +402,10 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
           handover={!!info?.alsoText}
           perSquare={perSquare}
           perSquareText={perSquareText}
+          intercrop={firstIc ? plantMap.get(firstIc.planting.plantId) : undefined}
+          intercropMore={marks ? marks.length - 1 : 0}
+          intercropFaded={!!firstIc && firstIc.status !== "growing"}
+          intercropSelected={!!intercropKeys?.has(key)}
         />,
       );
     }

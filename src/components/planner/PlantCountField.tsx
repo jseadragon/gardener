@@ -23,6 +23,8 @@ interface Props {
   /** The inspected square, for "This square only". */
   cellX: number;
   cellY: number;
+  /** "This square only" for a planting that is not a main crop (an intercrop); default: splitCell. */
+  onSplitSquare?: () => void;
 }
 
 /** A whole number ≥ 1 from the field, or null. */
@@ -43,7 +45,7 @@ function parseCount(text: string): number | null {
  * Every change applies to the whole planting; "This square only" splits the
  * inspected square off first.
  */
-export function PlantCountField({ gardenId, bed, planting, plant, cellX, cellY }: Props) {
+export function PlantCountField({ gardenId, bed, planting, plant, cellX, cellY, onSplitSquare }: Props) {
   const { t } = useTranslation();
   const { formatNumber } = useFormat();
   const getPlantName = usePlantName();
@@ -130,7 +132,7 @@ export function PlantCountField({ gardenId, bed, planting, plant, cellX, cellY }
             </Button>
           )}
           {keys > 1 && (
-            <Button size="sm" variant="ghost" onClick={() => splitCell(gardenId, bed.id, cellX, cellY)}>
+            <Button size="sm" variant="ghost" onClick={() => (onSplitSquare ? onSplitSquare() : splitCell(gardenId, bed.id, cellX, cellY))}>
               <Scissors size={16} aria-hidden="true" />
               {t("planner.squareOnly")}
             </Button>

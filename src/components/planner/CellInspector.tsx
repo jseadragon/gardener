@@ -45,6 +45,8 @@ interface Props {
   /** Mobile peek: only the actions, plus a button that expands the sheet. */
   compact?: boolean;
   onExpand?: () => void;
+  /** "Intercrops here" (IntercropSection, design intercropping §8.1); renders nothing on a cell without intercrops and no add. */
+  intercrops?: ReactNode;
 }
 
 /**
@@ -66,7 +68,7 @@ function usePerSquareFact(bed: Bed, plant: Plant | undefined): number | undefine
 }
 
 /** A planned, past or empty cell: header, the timeline, the plant facts. */
-function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false }: Props) {
+function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false, intercrops }: Props) {
   const { t } = useTranslation();
   const perSquare = usePerSquareFact(bed, plant);
   const getPlantName = usePlantName();
@@ -90,6 +92,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
         </div>
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
       </div>}
+      {intercrops}
       {timeline}
       {plant && (
         <details className="group rounded-lg border border-gray-200 dark:border-white/10">
@@ -108,6 +111,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
 
 function GrowingInspector({
   gardenId, bed, cell, plant, timeline, frostProtectionWeeks, conflictPartners, onClose, onPlantMore, onRemove, onUpdate, hideHeader = false, compact = false, onExpand,
+  intercrops,
 }: Props & { cell: CellPlanting; plant: Plant }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -189,6 +193,8 @@ function GrowingInspector({
           </button>
         ))}
       </div>
+
+      {intercrops}
 
       {compact ? (
         <button
