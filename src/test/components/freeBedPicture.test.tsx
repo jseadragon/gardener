@@ -120,8 +120,8 @@ describe("the plan on Heute", () => {
     const links = [...container.querySelectorAll("li a")];
     expect(links).toHaveLength(2);
     expect(links[0].querySelectorAll("[data-planting]")).toHaveLength(2);
-    // Frame and picture only: no element per 10 cm cell.
-    expect(links[0].querySelectorAll("span").length).toBeLessThan(5);
+    // Frame and picture only: one sized box (the frame), no element per 10 cm cell.
+    expect([...links[0].querySelectorAll<HTMLElement>("span")].filter((el) => el.style.width !== "")).toHaveLength(1);
     expect(links[1].querySelector("[data-free-picture]")).toBeNull();
   });
 });

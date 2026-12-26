@@ -124,41 +124,41 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                     className="max-w-full"
                   />
                 ) : (
-                <div
-                  className="inline-block border border-gray-400 print:border-black"
-                  style={{ lineHeight: 0 }}
-                >
-                  {Array.from({ length: bed.height }, (_, y) => (
-                    <div key={y} className="flex" style={{ lineHeight: "normal" }}>
-                      {Array.from({ length: bed.width }, (_, x) => {
-                        const key = `${x}-${y}`;
-                        const isPath = pathSet.has(key);
-                        const plantId = cellMap.get(key);
-                        const plant = plantId ? plantMap.get(plantId) : undefined;
+                  <div
+                    className="inline-block border border-gray-400 print:border-black"
+                    style={{ lineHeight: 0 }}
+                  >
+                    {Array.from({ length: bed.height }, (_, y) => (
+                      <div key={y} className="flex" style={{ lineHeight: "normal" }}>
+                        {Array.from({ length: bed.width }, (_, x) => {
+                          const key = `${x}-${y}`;
+                          const isPath = pathSet.has(key);
+                          const plantId = cellMap.get(key);
+                          const plant = plantId ? plantMap.get(plantId) : undefined;
 
-                        return (
-                          <div
-                            key={key}
-                            className={`flex flex-col items-center justify-center border border-gray-200 text-center print:border-gray-400 ${
-                              isPath
-                                ? "bg-gray-300 print:bg-gray-300"
-                                : plant
-                                  ? "bg-white print:bg-white"
-                                  : "bg-gray-50 print:bg-white"
-                            }`}
-                            style={{ width: 48, height: 48 }}
-                          >
-                            {isPath ? (
-                              <span className="text-[11px] text-gray-500" aria-label={t("planner.path")}>{"///"}</span>
-                            ) : plant ? (
-                              <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+                          return (
+                            <div
+                              key={key}
+                              className={`flex flex-col items-center justify-center border border-gray-200 text-center print:border-gray-400 ${
+                                isPath
+                                  ? "bg-gray-300 print:bg-gray-300"
+                                  : plant
+                                    ? "bg-white print:bg-white"
+                                    : "bg-gray-50 print:bg-white"
+                              }`}
+                              style={{ width: 48, height: 48 }}
+                            >
+                              {isPath ? (
+                                <span className="text-[11px] text-gray-500" aria-label={t("planner.path")}>{"///"}</span>
+                              ) : plant ? (
+                                <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
                 )}
 
                 {/* Legend */}

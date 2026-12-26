@@ -507,3 +507,8 @@ export function plantSymbolMarkup(plantId: string, symbolId: string): string | n
   const body = svg.includes('id="') ? scopeIds(svg, `${symbolId}-`) : svg;
   return `<symbol id="${symbolId}" viewBox="0 0 24 24">${body}</symbol>`;
 }
+
+/** The `<defs>` markup for these icon ids, sorted, each as `prefix + id`; plants without an SVG are left out. */
+export function plantSymbolDefs(ids: Iterable<string>, prefix: string): string {
+  return [...new Set(ids)].sort().map((id) => plantSymbolMarkup(id, prefix + id)).filter(Boolean).join("");
+}

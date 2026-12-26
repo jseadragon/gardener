@@ -3,7 +3,7 @@ import type { Bed } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { familyColors, familyOf } from "@/data/plantFamilies";
 import { freePlantings, mainRect, mergeRects, type FreePlanting } from "@/lib/freeBeds";
-import { plantSymbolMarkup } from "@/components/ui/PlantIcon";
+import { plantSymbolDefs } from "@/components/ui/PlantIcon";
 import { plantSymbolId } from "@/components/site/SiteBedContents";
 import { cn } from "@/lib/cn";
 
@@ -59,7 +59,7 @@ export const FreeBedPicture = memo(function FreeBedPicture({ bed, cellCm, scale,
       const id = plantSymbolId(g.plantId, plantMap.get(g.plantId));
       if (id) ids.add(id);
     }
-    return [...ids].sort().map((id) => plantSymbolMarkup(id, prefix + id)).join("");
+    return plantSymbolDefs(ids, prefix);
   }, [plantings, plantMap, prefix]);
   // Everything is laid out in pixels, so icons and names keep their size at any scale.
   const cell = cellCm * scale;
@@ -79,8 +79,15 @@ export const FreeBedPicture = memo(function FreeBedPicture({ bed, cellCm, scale,
         const main = mainRect(g.rects)!;
         const [x, y, w, h] = [main.x * cell, main.y * cell, main.w * cell, main.h * cell];
         const icon = Math.min(w * 0.78, h * 0.78, ICON_MAX_PX);
+        let name: string | undefined;
         let at: ReturnType<typeof placeName> = null;
-        const name = namesOf?.(g).find((n) => (at = placeName(w, h, icon, n)) !== null);
+        for (const n of namesOf?.(g) ?? []) {
+          at = placeName(w, h, icon, n);
+          if (at) {
+            name = n;
+            break;
+          }
+        }
         const place = at ?? { iconX: (w - icon) / 2, iconY: (h - icon) / 2, textX: 0, textY: 0, anchor: "middle" as const };
         const symbol = plantSymbolId(g.plantId, plant);
         return (

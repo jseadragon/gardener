@@ -266,7 +266,7 @@ The template stays `v: 1`. Per bed an optional `ic: [x, y, plantId, density?][]`
 1. **PR 4a, model and safety (no UI, so no data yet):** type, `layers.ts`, sanitising, `dedupeIds` over both layers plus the load-time check, `mergeGarden`/`mergeBedGrid`, `caps` and the adopt union, store actions with layer dispatch, `addIntercrop`, `setBedPlantings` extension, `cloneBed`, size lock, free-bed budget, garden file. It must land and ship before any UI, so that every build that can show intercrops also protects them.
 2. **PR 4b, readers:** forecasts and `intercropAreaM2`, plant-number labels, harvest-ready, tasks, rotation, issues, analytics, timelines.
 3. **PR 4c, classic and square UI:** badge, inspector section, add flow, a11y, `BedCropList`, sharing `ic`, i18n, glossary.
-4. **PR 4d, free beds:** outlines in `FreeBedCanvas` (can start on `main`), the 3b hooks of §8.2 once 3b is merged, sharing `ir`.
+4. **PR 4d, free beds:** outlines in `FreeBedCanvas` (can start on `main`) and in the still `FreeBedPicture` (overview card, print, Heute; main layer only until then), the 3b hooks of §8.2 once 3b is merged, sharing `ir`.
 
 4b and 4c can run in parallel after 4a; 4d needs 4a and 3b.
 
