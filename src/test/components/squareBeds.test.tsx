@@ -280,7 +280,8 @@ describe("BedDialog: layout and square size", () => {
     const bed = squareBed([growing("c", ["0-0"])]);
     seed([bed]);
     const first = open({ bed });
-    await userEvent.click(first.dialog.getByRole("radio", { name: /^30\scm$/ }));
+    await userEvent.click(customize(first.dialog));
+    fireEvent.change(first.dialog.getByLabelText("Square size (cm)"), { target: { value: "30" } });
     expect(first.dialog.getByText(/its rotation hints still count what grew in the old bed/)).toBeInTheDocument();
     await userEvent.click(first.dialog.getByRole("button", { name: "Create a new bed with this grid" }));
     expect(within(screen.getByRole("dialog")).getByText(/rotation hints still count what grew in the old bed/)).toBeInTheDocument();
