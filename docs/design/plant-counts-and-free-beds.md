@@ -329,7 +329,7 @@ Numbers for a heavy free-bed user (six 720-cell beds, three full cycles a year, 
 | `BedCropList.tsx` l.39–44 | rows built from growing plantings (sum per crop), anchor still the first cell in `bed.cells` order | 1 |
 | `season.ts` `getHarvestReady` l.276 | iterates growing plantings, `entry.cells` becomes `entry.plants` | 1 |
 | `lifecycle.ts` `gardenSeasonsList` l.296–297 | `e.plants += plantsInPlanting(…)`; `addCrop` keeps cells for classic and square beds and carries the area for free beds | 1 |
-| `placementValidation.ts` | **PR 1 keeps the cell radii** (3 cells for antagonists, 1 for direct neighbours, l.49/53) in classic beds, so classic warnings do not change. Square and free beds use cm radii (90 cm, 30 cm). Stage 2: density note when a square holds more than twice `defaultPerSquare`. Stage 3: neighbour analysis per planting rectangle (edge distance), not per cell | 1–3 |
+| `placementValidation.ts` | **PR 1 keeps the cell radii** (3 cells for antagonists, 1 for direct neighbours, l.49/53) in classic beds, so classic warnings do not change. Square and free beds use cm radii (90 cm, 30 cm). Stage 2: density note when a square holds more than twice `defaultPerSquare`. Stage 3: neighbour analysis per planting rectangle (edge distance), not per cell: antagonists and companions count within the direct radius, 30 cm edge to edge, as `analyzeNeighbours` does per cell (`freeNeighbours` in `lib/freeBeds.ts`) | 1–3 |
 | `bedRecommendation.ts` | `config.gridCellSizeCm` = the bed's size; square beds: step 1 with default counts. Free beds: auto-fill hidden | 1–2 |
 | `GardenPlanner.tsx` l.270, `useSowingAgenda.ts` l.24 (`freeCells`) | free beds: free area ≥ one default footprint of the crop | 3 |
 | `lib/sharing.ts` | §6.4 | 2–3 |
@@ -413,7 +413,7 @@ The link points at the same deployment (`window.location.origin`, `sharing.ts` l
   - **Otherwise** (`{ 10, 3 }` after a split, `{ 1, 4 }` for a crop over several squares, or a value from another device): "Plants in this planting" with the total (`plantsInPlanting`), and the per-square value as a caption formatted with one decimal ("≈ 3.3 per square"). Editing writes `withCount(total)`. A "Per square" button switches to the first form, rounded to the nearest whole number (at least 1).
   - The change applies to the whole planting (all squares of the same crop, variety, date and density). "This square only" splits the square off first, like a variety change does today.
 - `PlantInfoPanel` shows "Per square: 16" in square beds next to the spacing fact (l.47).
-- `BedStats` keeps its four figures. Occupancy stays cells/usable; "Plants" can replace "Species" only if Q5 says so.
+- `BedStats` keeps its four figures. Occupancy stays cells/usable; in square and free beds "Plants" (the plant total of both layers, `plantsInBed`) replaces "Species" (Q5, answered yes); classic beds keep "Species".
 - Phone: the inspector opens in the existing bottom sheet; tablet and desktop: in the side pane. No new layout.
 
 ### 7.3 Free beds (stage 3)
@@ -426,14 +426,14 @@ The link points at the same deployment (`window.location.origin`, `sharing.ts` l
 - **Precise input:** the inspector has "From left", "From top", "Width" and "Length" as `UnitInput unit="cm"` fields. On a phone this is the main way to size a planting: a 10 cm cell is about 6 px wide when a 6 m bed fills a 360 px screen.
 - **Plants:** "Plants" (numeric `Input` with − / +, default shown as the hint) and "Plants per station" (1–10). Setting per station to k writes `withCount(stations × k)`. The station count follows the rectangle (§3.2).
 - **Touch targets:** handles have a 44 px hit area whatever the rectangle's size, shown only on the selected planting. A tap selects the topmost planting under the finger. The list "In this bed" under the canvas (the existing `BedCropList`, one row per planting in free beds) is the reliable way to select a small planting.
-- **Phone / tablet / desktop:** the canvas fills the width and keeps the bed's aspect ratio, up to 60 % of the viewport height; pinch zoom and pan as on the map. Phone: inspector in the bottom sheet, palette as today. Tablet and desktop: inspector in the side pane.
+- **Phone / tablet / desktop:** the canvas fills the width and keeps the bed's aspect ratio, up to 60 % of the viewport height. As built (stage 3b): the zoom buttons of the bed header (in the bed menu on phones) zoom from "fits the card" up to 4×, and the canvas then scrolls natively (pan); no pinch gesture yet, because the unselected plantings leave touch to scrolling and the inspector fields are the main sizing path on phones. Phone: inspector in the bottom sheet, palette as today. Tablet and desktop: inspector in the side pane.
 
 ### 7.4 Keyboard and screen readers
 
 - Free beds: a roving tab stop over the plantings, as on the map. Arrow keys move the selected planting by one cell, Shift + arrow resizes it from the right or bottom edge, `R` rotates, `Enter` opens the inspector.
 - `Delete` in a free bed follows `handleRemoveCell` (`GardenPlanner.tsx` l.530): remove at once, with an undo toast.
 - Every move and resize is announced in a polite live region: "Garlic, 120 × 20 cm, 8 plants, 30 cm from the left". A refused move announces its reason.
-- The canvas has `role="application"` only while a planting is being moved; otherwise the plantings are buttons in a group named after the bed.
+- The canvas is a group named after the bed whose plantings are buttons, also during a drag: no `role="application"`, which would only switch screen readers out of their reading mode for a pointer gesture they do not take part in (the keyboard moves through the buttons).
 - Square beds: the squares stay buttons in tab order, as `BedGrid`'s cells are today (it has no arrow-key navigation). The count is changed in the inspector, whose − / + buttons and numeric field are reachable by Tab; no new shortcuts on the grid.
 
 ### 7.5 Units
@@ -560,7 +560,7 @@ PR 2 and PR 3 depend on PR 1 only and can be built in parallel.
 2. **(both) Yield of dense crops:** the footprint cap gives an SFG tomato 0.74 kg (§3.5). The alternative is today's bed cap only, which borrows area from empty squares. Recommendation: keep the footprint cap and revisit together with per-plant yields in `plants.json`.
 3. **(jseadragon) Crops over several squares:** `{ plants: 1, cells: 4 }` already expresses "1 zucchini on 4 squares". Is a tool for that in PR 2, or a follow-up?
 4. **(jc-23) Station count:** the area rule gives 5 garlic in your 120 × 20 cm row; how does your fork count stations? If it uses rows (a row narrower than the row spacing is one row), we can switch `defaultFreePlants` to that, given the orientation is stored or inferred.
-5. **(both) Bed statistics:** should `BedStats` show "Plants" in square and free beds instead of "Species"?
+5. **(both) Bed statistics:** should `BedStats` show "Plants" in square and free beds instead of "Species"? *Answered (#125): yes; classic beds unchanged.*
 6. **(jc-23) Intercropping yields:** full yield for every crop of a three-sisters planting, or a share you set per planting?
 7. **(jc-23) Free-bed size and grid:** is 2,000 cells (20 m² at 10 cm) per free bed enough for your beds, and is 10 cm fixed for you? 5 cm would need a lower minimum and quadruples the cells, so the cap would have to drop to 5 m².
 8. **(both) Who builds what:** PR 1 first, then PR 2 (jseadragon?) and PR 3 (jc-23?) in parallel. Please say which you want to take.

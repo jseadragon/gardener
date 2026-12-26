@@ -19,8 +19,8 @@ export interface PlacementResult {
 }
 
 /** Neighbour radii of square and free beds, in cm (design plant-counts §5). */
-const NEAR_CM = 90;
-const DIRECT_CM = 30;
+export const NEAR_CM = 90;
+export const DIRECT_CM = 30;
 
 /**
  * Neighbour radii in cells: classic beds keep 3 cells for antagonists and 1

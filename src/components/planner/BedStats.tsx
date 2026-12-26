@@ -5,6 +5,7 @@ import type { Bed } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { useFormat } from "@/hooks/useFormat";
 import { cn } from "@/lib/cn";
+import { bedLayout, plantsInBed } from "@/lib/plantCounts";
 import { TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 
@@ -12,16 +13,20 @@ interface Props {
   bed: Bed;
   plantMap: Map<string, Plant>;
   gridCellSizeCm: number;
-  /** Good neighbour pairs; null where no neighbour analysis runs (free beds until stage 3b): the figure is left out. */
+  /** Good neighbour pairs; null where no neighbour analysis runs: the figure is left out. */
   companionPairs: number | null;
   conflictPairs: number;
   className?: string;
 }
 
-/** Bed key figures: occupancy, species, forecast yield, neighbour pairs. */
+/**
+ * Bed key figures: occupancy, species (classic beds) or plants of both layers (square and free
+ * beds, which count them: design plant-counts §6, plantsInBed), forecast yield, neighbour pairs.
+ */
 export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, companionPairs, conflictPairs, className = "" }: Props) {
   const { t } = useTranslation();
-  const { formatPercent, formatWeight } = useFormat();
+  const { formatPercent, formatWeight, formatNumber } = useFormat();
+  const counted = bedLayout(bed) !== "grid";
 
   const stats = useMemo(() => {
     const paths = new Set(bed.paths ?? []).size;
@@ -30,12 +35,15 @@ export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, 
     const yieldKg = bedForecastKg(bed, plantMap, gridCellSizeCm);
     const species = new Set<string>();
     for (const cell of bed.cells) if (plantMap.has(cell.plantId)) species.add(cell.plantId);
-    return { occupancy: bed.cells.length / usable, species: species.size, yieldGrams: yieldKg * 1000 };
-  }, [bed, plantMap, gridCellSizeCm]);
+    const plants = counted ? plantsInBed(bed, plantMap, gridCellSizeCm) : 0;
+    return { occupancy: bed.cells.length / usable, species: species.size, plants, yieldGrams: yieldKg * 1000 };
+  }, [bed, plantMap, gridCellSizeCm, counted]);
 
   const items = [
     { label: t("bedStats.occupancy"), value: formatPercent(stats.occupancy) },
-    { label: t("bedStats.species"), value: String(stats.species) },
+    counted
+      ? { label: t("bedStats.plantTotal"), value: formatNumber(stats.plants) }
+      : { label: t("bedStats.species"), value: String(stats.species) },
     { label: t("bedStats.forecast"), value: `~${formatWeight(stats.yieldGrams)}` },
     ...(companionPairs === null ? [] : [{
       label: t("bedStats.neighbours"),

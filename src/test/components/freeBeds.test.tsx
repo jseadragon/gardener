@@ -209,7 +209,7 @@ describe("FreeBedCanvas (§7.3)", () => {
       "Carrot, 200 × 30 cm, 40 plants",
     ]);
     // One rectangle per planting (their keys merged), no element per cell.
-    expect(document.querySelectorAll("[data-planting] rect")).toHaveLength(3);
+    expect(document.querySelectorAll("[data-planting] rect[data-area]")).toHaveLength(3);
     expect(document.querySelector("[data-x]")).toBeNull();
   });
 
@@ -295,12 +295,14 @@ describe("GardenPlanner with a free bed (stage 3a)", () => {
   ));
   const palette = () => screen.getAllByRole("list", { name: en.palette.listLabel })[0];
 
-  it("shows the canvas and the list instead of BedGrid, without zoom, paths or auto-fill", () => {
+  it("shows the canvas and the list instead of BedGrid, with zoom, without paths or auto-fill", () => {
     seed([example()]);
     renderPlanner();
     expect(document.querySelector("[data-free-bed]")).not.toBeNull();
     expect(document.querySelector("[data-x]")).toBeNull();
-    expect(screen.queryByRole("button", { name: en.planner.zoomIn })).toBeNull();
+    // Zoom from "fits the card" (100 %) up: nothing to zoom out to at first (stage 3b).
+    expect(screen.getByRole("button", { name: en.planner.zoomOut })).toBeDisabled();
+    expect(screen.getByRole("button", { name: en.planner.zoomIn })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Free bed" }));
     expect(screen.queryByRole("menuitem", { name: en.planner.pathMode })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: en.planner.autoFill })).toBeNull();

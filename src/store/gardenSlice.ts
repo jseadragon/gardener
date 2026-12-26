@@ -10,7 +10,7 @@ import {
   bedCellCm, bedLayout, centreKeys, freeBedRefusal, isGrownAs, metresToCells, sanitizeCellSize, withCount, type FreeBedRefusal,
 } from "@/lib/plantCounts";
 import { plantMapOf } from "@/lib/plantCatalog";
-import { FREE_PLANTING_KEYS } from "@/lib/freeBeds";
+import { FREE_PLANTING_KEYS, splitIntoRects, rectKeys } from "@/lib/freeBeds";
 import { emitFreeBedNotice, type FreeBedNotice } from "./freeBedNotices";
 import { DEFAULT_METRIC_GRID_CM } from "./settingsSlice";
 import { toDate, toISODate } from "@/lib/format";
@@ -72,6 +72,9 @@ export type BedGridResult = "ok" | "unchanged" | "missing" | "invalid" | "sizeLo
  * (garden files carry them) and sanitises them with sanitizeBedGrid.
  */
 type GridField = "layout" | "cellSizeCm" | "gridUpdatedAt";
+
+/** What setPlantingKeys did. */
+export type PlantingKeysResult = "ok" | "unchanged" | "invalid" | FreeBedRefusal;
 
 /**
  * Beds keep their plantings (lib/plantings.ts) as the source of truth; every
@@ -194,6 +197,21 @@ export interface GardenSlice {
    * FREE_PLANTING_KEYS keys, an invalid day, or the bed's byte budget).
    */
   placePlanting: (gardenId: string, bedId: string, planting: NewGrowing) => string | null;
+  /**
+   * Free beds (design plant-counts §7.3, the editor): moves or resizes a growing or
+   * planned planting to exactly these keys, keeping its id, fields and count density
+   * (so the plants follow the area, §3.2). Every key must be usable and, for a growing
+   * planting, free of other growing crops; at most FREE_PLANTING_KEYS keys. Returns
+   * "ok", "unchanged", "invalid" (nothing written), or the free-bed refusal ("budget",
+   * "tooLarge"; the store's notice toasts it).
+   */
+  setPlantingKeys: (gardenId: string, bedId: string, id: string, keys: string[]) => PlantingKeysResult;
+  /**
+   * Free beds: a planting that is not one rectangle split into rectangles
+   * (splitIntoRects), each a planting with the same fields and count density; the
+   * top-left one keeps the id. Returns the ids in order, or null when nothing changed.
+   */
+  splitPlantingIntoRects: (gardenId: string, bedId: string, id: string) => string[] | null;
   /** Deletes a planting; plantings that followed it take over its predecessor. */
   deletePlanting: (gardenId: string, bedId: string, id: string) => void;
   /** Moves a plan by `days` (default one week). */
@@ -345,6 +363,8 @@ function withoutPlacement(site: SiteLayer | undefined, bedId: string): SiteLayer
 export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = (set, get) => {
   /** A refusal `fn` decided itself (before sanitising), told to the user once the write is over. */
   let pendingNotice: FreeBedNotice | null = null;
+  /** The free-bed refusal of the last updateBedIn, for actions that report it (setPlantingKeys). */
+  let lastRefusal: FreeBedRefusal | null = null;
   const refuse = (r: FreeBedNotice) => { pendingNotice = r; };
 
   /**
@@ -362,6 +382,7 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
     budget: "refuse" | "warn" = "refuse",
   ): boolean => {
     pendingNotice = null;
+    lastRefusal = null;
     let changed = false;
     set((state) => {
       const now = new Date().toISOString();
@@ -374,6 +395,7 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           const refusal = freeBedRefusal(b, next, state.gardens);
           if (refusal && budget === "refuse") {
             pendingNotice = refusal;
+            lastRefusal = refusal;
             return b;
           }
           if (refusal) pendingNotice = "over";
@@ -903,6 +925,51 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         return withPlantings(b, [...b.plantings, p]);
       });
       return wrote ? created : null;
+    },
+
+    setPlantingKeys: (gardenId, bedId, id, keys) => {
+      let result: PlantingKeysResult = "invalid";
+      const wrote = updateBedIn(gardenId, bedId, (b, _g, now) => {
+        const index = b.plantings.findIndex((p) => p.id === id);
+        const planting = b.plantings[index];
+        if (!planting || planting.status === "cleared") return b;
+        const next: string[] = [];
+        for (const k of Array.isArray(keys) ? keys : []) {
+          const key = canonicalKey(k);
+          if (key && !next.includes(key)) next.push(key);
+        }
+        if (next.length === 0 || next.length > FREE_PLANTING_KEYS || planKeys(b, next).length !== next.length) return b;
+        if (next.length === planting.cells.length && next.every((k) => planting.cells.includes(k))) {
+          result = "unchanged";
+          return b;
+        }
+        // At most one growing planting per key; plans may overlap in time and are not refused here.
+        if (planting.status === "growing" && b.plantings.some((p) => p !== planting && p.status === "growing" && p.cells.some((k) => next.includes(k)))) return b;
+        const plantings = [...b.plantings];
+        plantings[index] = { ...planting, cells: next, updatedAt: now };
+        result = "ok";
+        return withPlantings(b, plantings);
+      });
+      if (!wrote && (result as PlantingKeysResult) === "ok") return lastRefusal ?? "invalid";
+      return result;
+    },
+
+    splitPlantingIntoRects: (gardenId, bedId, id) => {
+      let ids: string[] | null = null;
+      updateBedIn(gardenId, bedId, (b, _g, now) => {
+        const planting = b.plantings.find((p) => p.id === id);
+        if (!planting) return b;
+        const rects = splitIntoRects(planting.cells);
+        if (rects.length < 2) return b;
+        const parts: Planting[] = rects.map((r, i) => {
+          // splitPlanting keeps every field and the count object (the density), with a fresh id after the first.
+          const { split } = splitPlanting(planting, rectKeys(r), i === 0 ? planting.id : newPlantingId(), now);
+          return split!;
+        });
+        ids = parts.map((p) => p.id);
+        return withPlantings(b, b.plantings.flatMap((p) => (p === planting ? parts : [p])));
+      });
+      return ids;
     },
 
     deletePlanting: (gardenId, bedId, id) =>

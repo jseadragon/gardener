@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ArrowLeft, CalendarDays, Copy, Eraser, Footprints, Pencil, Plus, Trash2, Wand2, ZoomIn, ZoomOut, Check, MousePointerClick, ShieldCheck, TriangleAlert, MapPin } from "lucide-react";
-import type { Bed } from "@/types/garden";
+import type { Bed, CellKey } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import type { CellConflict, ConflictPair } from "@/lib/placementValidation";
@@ -18,9 +18,9 @@ import { BedStats } from "./BedStats";
 import { BedCropList } from "./BedCropList";
 import { GuildPicker } from "./GuildPicker";
 import { usePointerFine } from "./usePointerFine";
-import { FreeBedCanvas } from "./FreeBedCanvas";
+import { FreeBedCanvas, type FreeEditResult } from "./FreeBedCanvas";
 import { bedCellCm, bedCellCount, bedLayout, GRID_LIMITS, plantsInBed } from "@/lib/plantCounts";
-import { freeBudgetUse, stationRect } from "@/lib/freeBeds";
+import { freeBudgetUse, stationRect, type FreePlanting } from "@/lib/freeBeds";
 import { cellSizeLabel } from "@/lib/format";
 import type { IntercropMark } from "@/lib/intercropMarks";
 
@@ -85,6 +85,14 @@ interface Props {
   selectedIntercropId?: string | null;
   /** A crop-list row of an intercrop: select it (at its first usable key). */
   onSelectIntercrop?: (id: string, x: number, y: number) => void;
+  /** Free beds: the editor's moves, resizes and rotations (absent: read only). */
+  onEditFree?: (g: FreePlanting, keys: CellKey[]) => FreeEditResult;
+  /** Free beds: Delete on the selected planting. */
+  onRemoveFree?: (g: FreePlanting) => void;
+  /** Escape on the selected planting. */
+  onDeselect?: () => void;
+  /** Free beds: per planting id, the crops it conflicts with. */
+  freeConflicts?: ReadonlyMap<string, string[]>;
 }
 
 /**
@@ -151,6 +159,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
     selectedKey, zoom, feedback, onZoom, onActivate, onBack, onStopMode, onSelectCell, onEdit, onAutoFill, onPathMode, onClear, onDuplicate, onDelete, onShowOnMap, placedOnMap,
     planMonth = null, readOnly = false, timeInfo, feedbackTone = "warning", feedbackId, timeBar, banner, timeline, sensors, onPlaceFree,
     intercrops, intercropKeys, selectedIntercropId = null, onSelectIntercrop,
+    onEditFree, onRemoveFree, onDeselect, freeConflicts,
   } = props;
   // Auto-fill and Clear bed act on today's crops: only offered in the Now view.
   const planView = !!planMonth;
@@ -176,7 +185,8 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const wide = useSyncExternalStore(subscribeSm, () => window.matchMedia(SM_QUERY).matches, () => true);
   const fmt = useFormat();
   const { formatNumber, formatPercent, formatDimensions, formatPlantingSize } = fmt;
-  // Free beds (design plant-counts §7.3): the canvas instead of BedGrid; no zoom, paths, auto-fill or guilds yet (stage 3b).
+  // Free beds (design plant-counts §7.3): the canvas (with its editor) instead of BedGrid. Paths, auto-fill and guilds stay
+  // off: all three paint single cells, which at 10 cm makes no planting a gardener would draw.
   const free = bedLayout(bed) === "free";
   const getPlantName = usePlantName();
   const placingName = placingPlant ? t(planView ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : "";
@@ -187,6 +197,13 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const placingRect = free && placingPlant ? stationRect(placingPlant, freeCm, bed) : null;
   const freeHint = placingRect ? t(fine ? "planner.free.placeHintClick" : "planner.free.placeHint", { size: formatPlantingSize(placingRect.w * freeCm, placingRect.h * freeCm) }) : "";
   const budgetUse = free ? freeBudgetUse(bed) : 0;
+  // With the editor: how to select, move and resize; read only (a past month): how to inspect.
+  // A free bed's selected crop is edited on the canvas: on a phone the bar keeps the drag hint above it
+  // (other beds hide the bar there while the sheet is open, its "tap a cell" being done).
+  const freeEditing = free && !!onEditFree && !readOnly;
+  const freeInspectHint = freeEditing
+    ? (fine ? "planner.free.editHintClick" : "planner.free.editHint")
+    : (fine ? "planner.free.inspectHintClick" : "planner.free.inspectHint");
   const envType = bed.environmentType ?? "outdoor_bed";
   const frostWeeks = getFrostProtectionWeeks(bed);
   const sideBySide = !free && bed.height > bed.width;
@@ -199,7 +216,15 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const cellCount = bedCellCount(bed);
   const [largeBedShown, setLargeBedShown] = useState<string | null>(null);
   const holdLargeBed = cellCount > GRID_LIMITS.largeBedCells && largeBedShown !== bed.id;
-  const zoomLevel = formatPercent(zoom, 0);
+  // Free beds zoom in from "fits the card" (1) up to 4× and scroll (design §7.3: a 10 cm cell is ~6 px on a phone);
+  // grid beds keep 60–160 %.
+  const zoomMin = free ? 1 : 0.6;
+  const zoomMax = free ? 4 : 1.6;
+  const zoomStep = free ? 0.5 : 0.2;
+  const shownZoom = Math.min(zoomMax, Math.max(zoomMin, zoom));
+  const zoomIn = () => onZoom(Math.min(zoomMax, Math.round((shownZoom + zoomStep) * 10) / 10));
+  const zoomOut = () => onZoom(Math.max(zoomMin, Math.round((shownZoom - zoomStep) * 10) / 10));
+  const zoomLevel = formatPercent(shownZoom, 0);
 
   // Group conflict pairs by plant combination: "Tomate ↔ Gurke · 2 Stellen".
   const conflictGroups = useMemo(() => {
@@ -246,18 +271,16 @@ export const BedEditor = memo(function BedEditor(props: Props) {
         {frostWeeks > 0 && <span className="hidden @2xl/bed:contents"><Badge tone="info" icon={ShieldCheck}>{t("planner.frostProtectionBadge", { count: frostWeeks })}</Badge></span>}
         {/* Phones: zoom lives in the menu, so the bed name and its meta line get the width. */}
         <div className="-mr-1 flex shrink-0 items-center sm:mr-0 sm:gap-0.5">
-          {!free && <>
-          <IconButton className="max-sm:hidden" icon={ZoomOut} label={t("planner.zoomOut")} title={t("planner.zoomButtonTitle", { action: t("planner.zoomOut"), level: zoomLevel })} aria-description={t("planner.zoomLevel", { level: zoomLevel })} onClick={() => onZoom(Math.max(0.6, Math.round((zoom - 0.2) * 10) / 10))} disabled={zoom <= 0.6} />
+          <IconButton className="max-sm:hidden" icon={ZoomOut} label={t("planner.zoomOut")} title={t("planner.zoomButtonTitle", { action: t("planner.zoomOut"), level: zoomLevel })} aria-description={t("planner.zoomLevel", { level: zoomLevel })} onClick={zoomOut} disabled={shownZoom <= zoomMin} />
           {/* Hidden on a narrow card; the buttons carry the level (tooltip, aria-description), so it is never out of reach. */}
           <span className="hidden w-11 text-center text-xs text-gray-500 tabular-nums @xl/bed:inline dark:text-gray-400">{zoomLevel}</span>
-          <IconButton className="max-sm:hidden" icon={ZoomIn} label={t("planner.zoomIn")} title={t("planner.zoomButtonTitle", { action: t("planner.zoomIn"), level: zoomLevel })} aria-description={t("planner.zoomLevel", { level: zoomLevel })} onClick={() => onZoom(Math.min(1.6, Math.round((zoom + 0.2) * 10) / 10))} disabled={zoom >= 1.6} />
-          </>}
+          <IconButton className="max-sm:hidden" icon={ZoomIn} label={t("planner.zoomIn")} title={t("planner.zoomButtonTitle", { action: t("planner.zoomIn"), level: zoomLevel })} aria-description={t("planner.zoomLevel", { level: zoomLevel })} onClick={zoomIn} disabled={shownZoom >= zoomMax} />
           <Menu
             label={t("planner.bedActions", { name: bed.name })}
             items={[
-              ...(wide || free ? [] : [
-                { label: t("planner.zoomIn"), icon: ZoomIn, disabled: zoom >= 1.6, onSelect: () => onZoom(Math.min(1.6, Math.round((zoom + 0.2) * 10) / 10)) },
-                { label: t("planner.zoomOut"), icon: ZoomOut, disabled: zoom <= 0.6, onSelect: () => onZoom(Math.max(0.6, Math.round((zoom - 0.2) * 10) / 10)) },
+              ...(wide ? [] : [
+                { label: t("planner.zoomIn"), icon: ZoomIn, disabled: shownZoom >= zoomMax, onSelect: zoomIn },
+                { label: t("planner.zoomOut"), icon: ZoomOut, disabled: shownZoom <= zoomMin, onSelect: zoomOut },
                 "separator" as const,
               ]),
               { label: t("planner.editBed"), icon: Pencil, onSelect: onEdit },
@@ -285,7 +308,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
       <div
         data-mode-bar
         aria-live="polite"
-        className={`flex h-[4.5rem] items-center gap-x-3 overflow-hidden border-b px-3 py-2 text-sm @xl/bed:h-16 @xl/bed:px-4 ${mode === "inspect" && selectedKey ? "max-md:invisible " : ""}${
+        className={`flex h-[4.5rem] items-center gap-x-3 overflow-hidden border-b px-3 py-2 text-sm @xl/bed:h-16 @xl/bed:px-4 ${mode === "inspect" && selectedKey && !freeEditing ? "max-md:invisible " : ""}${
           mode === "place"
             ? "border-garden-200 bg-garden-50/95 text-garden-900 backdrop-blur dark:border-garden-500/30 dark:bg-garden-950/90 dark:text-garden-100"
             : mode === "path"
@@ -342,7 +365,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
               <>
                 {/* Narrow card: "how to place" is the sheet's or the palette's job ("Antippen, dann Felder im Beet tippen"), so only the inspect half here. */}
                 {free ? (
-                  <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-xs @xl/bed:text-sm" title={t(fine ? "planner.free.inspectHintClick" : "planner.free.inspectHint")}>{t(fine ? "planner.free.inspectHintClick" : "planner.free.inspectHint")}</span>
+                  <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-xs @xl/bed:text-sm" title={t(freeInspectHint)}>{t(freeInspectHint)}</span>
                 ) : <>
                 <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-xs @xl/bed:hidden">{fine ? t("planner.inspectHintShortClick") : t("planner.inspectHintShort")}</span>
                 <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-sm @max-xl/bed:hidden" title={fine ? t("planner.inspectHintClick") : t("planner.inspectHint")}>{fine ? t("planner.inspectHintClick") : t("planner.inspectHint")}</span>
@@ -372,6 +395,11 @@ export const BedEditor = memo(function BedEditor(props: Props) {
             mode={mode}
             selectedKey={selectedKey}
             onActivate={onActivate}
+            onEdit={readOnly ? undefined : onEditFree}
+            onRemove={readOnly ? undefined : onRemoveFree}
+            onDeselect={onDeselect}
+            zoom={shownZoom}
+            conflictPartners={freeConflicts}
           />
         ) : holdLargeBed ? (
           <div className="flex flex-col items-start gap-3 rounded-lg border border-gray-200 p-4 text-sm text-gray-700 dark:border-white/10 dark:text-gray-300">
@@ -460,7 +488,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
 
       {bed.cells.length > 0 ? (
         <div className="border-t border-gray-100 px-3 py-4 sm:px-4 dark:border-white/5">
-          <BedStats bed={bed} plantMap={plantMap} gridCellSizeCm={gridCellSizeCm} companionPairs={free ? null : companionPairs} conflictPairs={conflicts.length} />
+          <BedStats bed={bed} plantMap={plantMap} gridCellSizeCm={gridCellSizeCm} companionPairs={companionPairs} conflictPairs={conflicts.length} />
         </div>
       ) : readOnly || free ? null : (
         <div className="border-t border-gray-100 px-3 py-4 sm:px-4 dark:border-white/5">

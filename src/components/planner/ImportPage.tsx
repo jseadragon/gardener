@@ -73,6 +73,15 @@ function PasteLink() {
   );
 }
 
+/** A link bed's entries (cell rows, or a free bed's rectangles) and its crops; anything malformed counts as nothing. */
+function linkCrops(bed: { cells?: unknown; r?: unknown }): { count: number; ids: string[] } {
+  const entries: unknown[] = Array.isArray(bed.r) ? bed.r : Array.isArray(bed.cells) ? bed.cells : [];
+  const at = Array.isArray(bed.r) ? 4 : 2;
+  const ids = new Set<string>();
+  for (const e of entries) if (Array.isArray(e) && typeof e[at] === "string") ids.add(e[at]);
+  return { count: entries.length, ids: [...ids] };
+}
+
 /** Landing page of a shared garden link (#/import?t=…): preview, name, import. */
 export function ImportPage() {
   const { t } = useTranslation();
@@ -143,7 +152,7 @@ export function ImportPage() {
     );
   }
 
-  const plantings = template.beds.reduce((s, b) => s + b.cells.length, 0);
+  const plantings = template.beds.reduce((s, b) => s + linkCrops(b).count, 0);
   const finalName = name.trim() || template.name;
   const bedsText = t("importPage.beds", { count: template.beds.length });
   const plantingsText = t("importPage.plantings", { count: plantings });
@@ -179,7 +188,7 @@ export function ImportPage() {
         {template.beds.length > 0 && (
           <List header={t("importPage.bedsHeader")}>
             {template.beds.map((bed, i) => {
-              const ids = [...new Set(bed.cells.map(([, , pid]) => pid))];
+              const { ids, count } = linkCrops(bed);
               return (
                 <ListRow
                   key={`${bed.name}-${i}`}
@@ -187,7 +196,7 @@ export function ImportPage() {
                   title={bed.name}
                   meta={[
                     t("importPage.size", { w: formatNumber(bed.w), h: formatNumber(bed.h) }),
-                    t("importPage.plantings", { count: bed.cells.length }),
+                    t("importPage.plantings", { count }),
                   ]}
                   description={ids.length ? ids.map((id) => getPlantName(id)).join(", ") : undefined}
                   trailing={

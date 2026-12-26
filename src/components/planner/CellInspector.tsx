@@ -47,6 +47,8 @@ interface Props {
   onExpand?: () => void;
   /** "Intercrops here" (IntercropSection, design intercropping §8.1); renders nothing on a cell without intercrops and no add. */
   intercrops?: ReactNode;
+  /** Free beds: position, size and plants of the inspected planting (FreePlantingEditor), when it can be edited. */
+  freeEditor?: ReactNode;
 }
 
 /**
@@ -68,7 +70,7 @@ function usePerSquareFact(bed: Bed, plant: Plant | undefined): number | undefine
 }
 
 /** A planned, past or empty cell: header, the timeline, the plant facts. */
-function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false, intercrops }: Props) {
+function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtectionWeeks, onClose, hideHeader = false, intercrops, freeEditor }: Props) {
   const { t } = useTranslation();
   const perSquare = usePerSquareFact(bed, plant);
   const getPlantName = usePlantName();
@@ -93,6 +95,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
       </div>}
       {intercrops}
+      {freeEditor}
       {timeline}
       {plant && (
         <details className="group rounded-lg border border-gray-200 dark:border-white/10">
@@ -111,7 +114,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
 
 function GrowingInspector({
   gardenId, bed, cell, plant, timeline, frostProtectionWeeks, conflictPartners, onClose, onPlantMore, onRemove, onUpdate, hideHeader = false, compact = false, onExpand,
-  intercrops,
+  intercrops, freeEditor,
 }: Props & { cell: CellPlanting; plant: Plant }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -209,6 +212,7 @@ function GrowingInspector({
       <div className="space-y-3">
         {/* The sheet header names the plant only: the size and plants stay in view here. */}
         {freeLine && hideHeader && <p className="text-sm text-gray-700 dark:text-gray-300">{freeLine}</p>}
+        {freeEditor}
         {planting && squares && <PlantCountField gardenId={gardenId} bed={bed} planting={planting} plant={plant} cellX={cell.cellX} cellY={cell.cellY} />}
         <Input
           label={t("planner.variety")}
