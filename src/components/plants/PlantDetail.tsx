@@ -16,7 +16,8 @@ import { intlLocale } from "@/lib/format";
 import { areaSymbol, toDisplay } from "@/lib/units";
 import { getPhaseWindows, seasonFrost, type PhaseWindow } from "@/lib/season";
 import { plantYieldKg } from "@/lib/metrics";
-import { plantsByCrop } from "@/lib/plantCounts";
+import { plantsByCropInBed } from "@/lib/plantCounts";
+import { layeredPlantings } from "@/lib/layers";
 import { PHASE_META, PhaseSwatch, phaseFill } from "@/components/ui/phase";
 import type { Plant } from "@/types/plant";
 import { getFrostProtectionWeeks, type EnvironmentType } from "@/types/garden";
@@ -209,7 +210,10 @@ export function PlantDetail({ plant, onBack, onSelectPlant, onEdit }: PlantDetai
   const contexts = useMemo(() => {
     const out: SeasonContext[] = [];
     for (const g of gardens) for (const b of g.beds) {
-      if (!b.cells.some((c) => c.plantId === plant.id)) continue;
+      // Rows or a growing intercrop of this crop (design intercropping §4).
+      const grows = b.cells.some((c) => c.plantId === plant.id)
+        || layeredPlantings(b).some((e) => e.layer === "intercrop" && e.planting.status === "growing" && e.planting.plantId === plant.id);
+      if (!grows) continue;
       const protection = getFrostProtectionWeeks(b);
       if (!out.some((c) => c.protection === protection)) out.push({ env: protection > 0 ? b.environmentType : "outdoor_bed", protection });
     }
@@ -271,7 +275,8 @@ export function PlantDetail({ plant, onBack, onSelectPlant, onEdit }: PlantDetai
     // Only this crop's number is read, so the map needs only this crop.
     const own = new Map([[plant.id, plant]]);
     for (const g of gardens) for (const b of g.beds) {
-      const count = plantsByCrop(b, b.cells, own, gridCellSizeCm).get(plant.id) ?? 0;
+      // Both layers: an intercrop of this crop grows here too (design intercropping §4).
+      const count = plantsByCropInBed(b, own, gridCellSizeCm).get(plant.id) ?? 0;
       // Unfavourable neighbours in the same bed: the same rule as the companion page.
       const conflicts = [...new Set(b.cells.map((c) => c.plantId).filter((id) => badSet.has(id)))];
       if (count > 0) rows.push({ key: b.id, gardenName: g.name, bedName: b.name, env: b.environmentType ?? "outdoor_bed", count, conflicts });

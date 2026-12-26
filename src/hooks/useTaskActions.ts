@@ -8,6 +8,7 @@ import { useGuardUndo } from "@/hooks/useUndo";
 import { usePlantingLifecycle } from "@/hooks/usePlantingLifecycle";
 import { nextDue } from "@/lib/tasks";
 import { todayISO } from "@/lib/format";
+import { findPlanting } from "@/lib/layers";
 import type { Task } from "@/types/task";
 import type { Planting } from "@/types/garden";
 
@@ -18,7 +19,9 @@ const inline = (s: string) => (/^\p{L}/u.test(s) ? s.charAt(0).toLocaleLowerCase
 function planOfTask(task: Task): { gardenId: string; bedId: string; planting: Planting } | null {
   if (task.source !== "plan" || (task.type !== "transplant" && task.type !== "sow_outdoors") || !task.plantingId || !task.bedId) return null;
   const bed = useStore.getState().gardens.find((g) => g.id === task.gardenId)?.beds.find((b) => b.id === task.bedId);
-  const planting = bed?.plantings.find((p) => p.id === task.plantingId && p.status === "planned");
+  // Either layer: an intercrop's plan has its tasks too (design intercropping §4).
+  const found = bed ? findPlanting(bed, task.plantingId)?.planting : undefined;
+  const planting = found?.status === "planned" ? found : undefined;
   return planting ? { gardenId: task.gardenId, bedId: task.bedId, planting } : null;
 }
 

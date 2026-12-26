@@ -765,6 +765,9 @@
       "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} plant",
       "a11yPlanting_many": "{{plant}}, {{size}}, {{count}} plants",
       "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plants"
+    },
+    "intercrop": {
+      "label": "Culture intercalaire"
     }
   },
   "plants": {
@@ -2628,6 +2631,8 @@
     "rotationBreak_other": "Même famille botanique que {{other}} ici il y a {{count}} saisons – cette famille demande {{years}} ans de pause",
     "rotationOrder": "Gourmande après des gourmandes – des moyennement gourmandes conviendraient mieux ici",
     "sameSeasonFamily": "{{other}}, de la même famille botanique, a déjà poussé ici cette saison",
+    "intercropSameCrop": "{{plant}} pousse déjà sur ce terrain – la même culture en culture intercalaire compte sa récolte deux fois",
+    "intercropAntagonist": "{{plant}} et {{other}} se gênent mutuellement sur le même terrain",
     "tooDense": "{{plant}} : {{perSquare}} par case, plus dense que l’espacement ne le permet"
   },
   "advisor": {

@@ -14,7 +14,7 @@ import type { Plant } from "@/types/plant";
 import type { Bed, EnvironmentType, Garden } from "@/types/garden";
 import type { SiteLayer } from "@/types/site";
 import type { HarvestReadyItem } from "@/lib/season";
-import { plantsOnRows } from "@/lib/plantCounts";
+import { plantsInBed } from "@/lib/plantCounts";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { IconButton } from "@/components/ui/IconButton";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
@@ -135,7 +135,7 @@ export const GardenMap = memo(function GardenMap({ garden, now, harvestReady, fr
   // Sensor badges in the pin row of the site plan (docs/design/iot.md §9.3); nothing without a backend.
   const sensorBadges = useSensorBadges(siteMode ? garden.id : null);
 
-  const plantCount = garden.beds.reduce((s, b) => s + plantsOnRows(b, plantMap, gridCellSizeCm), 0);
+  const plantCount = garden.beds.reduce((s, b) => s + plantsInBed(b, plantMap, gridCellSizeCm), 0);
   const placed = siteMode ? new Set(garden.site!.objects.flatMap((o) => (o.kind === "bed" ? [o.bedId] : []))) : null;
   const unplaced = placed ? garden.beds.filter((b) => !placed.has(b.id)) : [];
   // Site mode: the legend lists the pins of the beds on the plan (the unplaced ones carry none there).
@@ -217,7 +217,7 @@ function PackedPlan({ beds, status, plantMap, gridCellSizeCm, width, maxHeight }
       {placed.map(({ bed, x, y, w, h, slot }) => {
         const s = status.get(bed.id);
         const pins = pinsOf(s);
-        const label = bedMapLabel(bed, plantsOnRows(bed, plantMap, gridCellSizeCm), s, t, plantName);
+        const label = bedMapLabel(bed, plantsInBed(bed, plantMap, gridCellSizeCm), s, t, plantName);
         const paths = new Set(bed.paths ?? []);
         return (
           <li key={bed.id} className="absolute" style={{ left: x - (slot - w) / 2, top: y, width: slot }}>

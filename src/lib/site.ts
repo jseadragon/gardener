@@ -15,7 +15,7 @@ import type {
   SitePoint, SiteRectObject, SiteRoundObject,
 } from "@/types/site";
 import { cyrb53 } from "./hash";
-import { bedCellCm, plantsOnRows } from "./plantCounts";
+import { bedCellCm, plantsInBed } from "./plantCounts";
 import type { TFunction } from "i18next";
 import type { Formatter } from "./format";
 
@@ -1519,7 +1519,7 @@ export function siteObjectLabel(
     const bed = ctx.beds.get(o.bedId);
     if (!bed) return "";
     parts.push(
-      bed.name, t("site.kind.bed"), size, t("site.a11y.plants", { count: plantsOnRows(bed, plantMap, ctx.gridCellSizeCm) }),
+      bed.name, t("site.kind.bed"), size, t("site.a11y.plants", { count: plantsInBed(bed, plantMap, ctx.gridCellSizeCm) }),
       !!status?.harvest.length && t("dashboard.mapRipe", { plants: [...new Set(status.harvest)].map(plantName).join(", ") }),
       !!status?.tasks && t("dashboard.mapTasks", { count: status.tasks }),
       !!status?.frost.length && t("dashboard.mapFrostPlants", { plants: status.frost.map(plantName).join(", ") }),

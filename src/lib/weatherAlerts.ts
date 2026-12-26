@@ -3,6 +3,7 @@ import type { Bed, GreenhouseConfig } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import { HARVEST_GRACE_DAYS, isFrostSensitive, plantedHarvestWindow } from "@/lib/season";
 import { addDays } from "date-fns";
+import { layeredPlantings } from "@/lib/layers";
 import type { Plant, WaterNeed } from "@/types/plant";
 import type { AlertConfig } from "@/store/settingsSlice";
 
@@ -133,6 +134,7 @@ export interface BedFrostRisk {
  * garden map, "Betroffen sind …" on the weather page and the frost hint on
  * "Heute" all read it. A bed is at risk when the frost reaches it **and** it
  * holds at least one frost-tender crop — winter-hardy beds get no pin.
+ * Growing intercrops count like rows (design intercropping §4).
  */
 export function frostRiskByBed(
   beds: Bed[],
@@ -146,16 +148,18 @@ export function frostRiskByBed(
   for (const bed of beds) {
     if (!frostReachesBed(bed, frost)) continue;
     const ids: string[] = [];
-    for (const c of bed.cells) {
-      const plant = plantMap.get(c.plantId);
-      if (!plant || ids.includes(plant.id) || !isFrostSensitive(plant)) continue;
-      if (season && c.plantedDate) {
-        const w = plantedHarvestWindow(plant, [c.plantedDate], { ...season, protectionWeeks: getFrostProtectionWeeks(bed) });
+    const add = (plantId: string, plantedDate: string | undefined) => {
+      const plant = plantMap.get(plantId);
+      if (!plant || ids.includes(plant.id) || !isFrostSensitive(plant)) return;
+      if (season && plantedDate) {
+        const w = plantedHarvestWindow(plant, [plantedDate], { ...season, protectionWeeks: getFrostProtectionWeeks(bed) });
         // The full grace even after a frost cut: that end is an estimate, and a real frost is forecast here.
-        if (w && addDays(w.end, HARVEST_GRACE_DAYS) < season.now) continue;
+        if (w && addDays(w.end, HARVEST_GRACE_DAYS) < season.now) return;
       }
       ids.push(plant.id);
-    }
+    };
+    for (const c of bed.cells) add(c.plantId, c.plantedDate);
+    for (const { planting: p, layer } of layeredPlantings(bed)) if (layer === "intercrop" && p.status === "growing") add(p.plantId, p.plantedDate);
     if (ids.length > 0) risks.push({ bedId: bed.id, plantIds: ids });
   }
   return risks;

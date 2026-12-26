@@ -5,7 +5,8 @@ import type { Bed } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { analyzeNeighbours, getCellConflicts } from "@/lib/placementValidation";
-import { bedCellCm, plantsOnRows } from "@/lib/plantCounts";
+import { bedCellCm, plantsInBed, usableKeyCount } from "@/lib/plantCounts";
+import { layeredPlantings } from "@/lib/layers";
 import { useFormat } from "@/hooks/useFormat";
 import { Badge } from "@/components/ui/Badge";
 import { Menu } from "@/components/ui/Menu";
@@ -41,14 +42,20 @@ export const BedOverviewCard = memo(function BedOverviewCard({ gardenId, bed, pl
     const { conflicts } = analyzeNeighbours(bed, plantMap);
     const counts = new Map<string, number>();
     for (const c of bed.cells) counts.set(c.plantId, (counts.get(c.plantId) ?? 0) + 1);
+    // Growing intercrops are crops of the bed too, weighed like rows by their usable cells (design intercropping §4).
+    for (const { planting: p, layer } of layeredPlantings(bed)) {
+      if (layer !== "intercrop" || p.status !== "growing") continue;
+      const n = usableKeyCount(p.cells, bed);
+      if (n > 0) counts.set(p.plantId, (counts.get(p.plantId) ?? 0) + n);
+    }
     const species = [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => id);
     return { conflicts, conflictMap: getCellConflicts(conflicts), species };
   }, [bed, plantMap]);
 
-  const planned = (bed.plantings ?? []).filter((p) => p.status === "planned").length;
+  const planned = layeredPlantings(bed).filter((e) => e.planting.status === "planned").length;
   const cellCm = bedCellCm(bed, gridCellSizeCm);
   const size = formatDimensions(bed.width * cellCm, bed.height * cellCm);
-  const plants = useMemo(() => plantsOnRows(bed, plantMap, gridCellSizeCm), [bed, plantMap, gridCellSizeCm]);
+  const plants = useMemo(() => plantsInBed(bed, plantMap, gridCellSizeCm), [bed, plantMap, gridCellSizeCm]);
   // Six icons, or five plus "+n" so the row never grows past six slots.
   const shown = species.length > 6 ? species.slice(0, 5) : species;
 

@@ -26,6 +26,7 @@ import {
 import { autumnPhaseWindows } from "@/lib/advisor";
 import { toDate } from "@/lib/format";
 import { hashCells, parseKey } from "@/lib/plantings";
+import { findPlanting, intercropSet, layeredPlantings, type Layer } from "@/lib/layers";
 import type { ValidationSeverity } from "@/lib/placementValidation";
 
 export interface OccupancyCtx {
@@ -352,7 +353,9 @@ export type PlantingIssueType =
   | "rotationSameFamily"
   | "rotationBreak"
   | "rotationOrder"
-  | "sameSeasonFamily";
+  | "sameSeasonFamily"
+  | "intercropSameCrop"
+  | "intercropAntagonist";
 
 /**
  * One piece of advice, shaped like PlacementIssue: show it with
@@ -360,8 +363,8 @@ export type PlantingIssueType =
  *
  * `messageParams` (every key optional, depending on the rule):
  *  - `plant`: plant id of the checked planting; `other`: plant id of the other
- *    planting of a pairwise rule; `occupant`: plant id of the open-ended crop
- *    that holds the cells (occupied). All three are plant IDS: resolve them to
+ *    planting of a pairwise rule (rotation, overlap, the intercrop rules);
+ *    `occupant`: plant id of the open-ended crop that holds the cells (occupied). All three are plant IDS: resolve them to
  *    names (usePlantName / getPlantName) before passing them to t().
  *  - `count`: drives the plural form (`_one`/`_other` …): overlap days
  *    (overlap), harvest days left (shortWindow), seasons ago (rotationBreak).
@@ -379,7 +382,7 @@ export interface PlantingIssue {
   type: PlantingIssueType;
   messageKey: string;
   messageParams?: Record<string, string | number>;
-  /** The other planting of a pairwise rule (overlap, tight, occupied, rotation). */
+  /** The other planting of a pairwise rule (overlap, tight, occupied, rotation, intercrop rules). */
   otherId?: string;
   /** Keys of the checked planting the issue concerns (pairwise rules). */
   cells?: CellKey[];
@@ -414,19 +417,29 @@ interface Meta {
  * plantings that share a key with the one checked (or to order a same-season
  * rotation pair); rotation needs season and family only. Indexes by key and
  * by season are built once and shared by every planting checked with it.
+ * Both layers are rows (design intercropping §7): every layer counts for
+ * rotation, and the same-key rules know which plantings are intercrops.
  */
 class BedIssueCache {
   private occ = new Map<Planting, Occupancy>();
   private meta = new Map<Planting, Meta>();
   private keyIndex: Map<CellKey, Planting[]> | null = null;
   private seasonIndex: Map<number, Planting[]> | null = null;
-  /** Non-skipped plantings in bed order. */
+  /** Non-skipped plantings of both layers, main layer first, each in bed order. */
   readonly rows: Planting[];
   private order = new Map<Planting, number>();
+  /** The intercrops layeredPlantings counts (planting objects). */
+  private readonly intercrops: ReadonlySet<Planting>;
 
   constructor(readonly bed: Bed, readonly ctx: OccupancyCtx) {
-    this.rows = bed.plantings.filter((p) => !isSkippedPlan(p));
+    this.rows = layeredPlantings(bed).flatMap((e) => (isSkippedPlan(e.planting) ? [] : [e.planting]));
     this.rows.forEach((p, i) => this.order.set(p, i));
+    this.intercrops = intercropSet(bed);
+  }
+
+  /** Whether a stored planting of the bed is a counted intercrop. */
+  isIntercrop(p: Planting): boolean {
+    return this.intercrops.size > 0 && this.intercrops.has(p);
   }
 
   occupancy(p: Planting): Occupancy {
@@ -485,18 +498,21 @@ function sharedKeys(a: Planting, b: Planting): CellKey[] {
 }
 
 /**
- * Advice for one planting of a bed (§3). `planting` may be in `bed.plantings`
- * or a prospective plan that is not stored yet; a stored copy with the same id
- * is ignored. All rules are advice: nothing here refuses a placement.
+ * Advice for one planting of a bed (§3). `planting` may be in either layer of
+ * the bed or a prospective plan that is not stored yet; a stored copy with the
+ * same id is ignored. `layer` is the planting's layer: by default the layer
+ * that stores its id (findPlanting), else the main layer; pass "intercrop" for
+ * a prospective intercrop. All rules are advice: nothing here refuses a placement.
  * To check many plantings of one bed use bedIssues, which shares the caches.
  */
-export function plantingIssues(bed: Bed, planting: Planting, ctx: OccupancyCtx): PlantingIssue[] {
-  return issuesFor(new BedIssueCache(bed, ctx), planting);
+export function plantingIssues(bed: Bed, planting: Planting, ctx: OccupancyCtx, layer?: Layer): PlantingIssue[] {
+  const own = layer ?? findPlanting(bed, planting.id)?.layer ?? "main";
+  return issuesFor(new BedIssueCache(bed, ctx), planting, own === "intercrop");
 }
 
 /**
- * Issues of every current (growing or planned) planting of a bed, keyed by
- * planting id, with one occupancy cache for the whole bed. Plantings without
+ * Issues of every current (growing or planned) planting of a bed, both layers,
+ * keyed by planting id, with one occupancy cache for the whole bed. Plantings without
  * issues are left out. `include` picks other plantings to check instead
  * (crop rotation also looks at this season's cleared crops); skipped plans
  * never have issues.
@@ -504,15 +520,43 @@ export function plantingIssues(bed: Bed, planting: Planting, ctx: OccupancyCtx):
 export function bedIssues(bed: Bed, ctx: OccupancyCtx, include: (p: Planting) => boolean = (p) => p.status !== "cleared"): Map<string, PlantingIssue[]> {
   const cache = new BedIssueCache(bed, ctx);
   const out = new Map<string, PlantingIssue[]>();
-  for (const p of bed.plantings) {
+  for (const { planting: p, layer } of layeredPlantings(bed)) {
     if (!include(p)) continue;
-    const issues = issuesFor(cache, p);
+    const issues = issuesFor(cache, p, layer === "intercrop");
     if (issues.length > 0) out.set(p.id, issues);
   }
   return out;
 }
 
-function issuesFor(cache: BedIssueCache, planting: Planting): PlantingIssue[] {
+/** Whether two occupancies share at least one day ([start, end), open ends unbounded). */
+function sharesTime(a: Occupancy, b: Occupancy): boolean {
+  return time(a.start, -Infinity) < time(b.end, Infinity) && time(b.start, -Infinity) < time(a.end, Infinity);
+}
+
+/**
+ * The same-key rules for a pair in which at least one planting is an
+ * intercrop (design intercropping §7): the overlap is deliberate, so no
+ * occupied / overlap / tight. Current plantings that share keys and time get
+ * a warning when they are the same crop (the yield would count twice) or
+ * antagonists (checked both ways); companions and neutral pairs get nothing.
+ */
+function intercropPairIssue(cache: BedIssueCache, planting: Planting, selfOcc: Occupancy, other: Planting): PlantingIssue | null {
+  if (planting.status === "cleared" || other.status === "cleared") return null;
+  if (!sharesTime(selfOcc, cache.occupancy(other))) return null;
+  const cells = sharedKeys(planting, other);
+  const base = { otherId: other.id, cells, messageParams: { plant: planting.plantId, other: other.plantId, cells: cells.length } };
+  if (other.plantId === planting.plantId) {
+    return { severity: "warning", type: "intercropSameCrop", messageKey: "validation.intercropSameCrop", ...base };
+  }
+  const a = cache.info(planting).plant;
+  const b = cache.info(other).plant;
+  if (a?.antagonists?.includes(other.plantId) || b?.antagonists?.includes(planting.plantId)) {
+    return { severity: "warning", type: "intercropAntagonist", messageKey: "validation.intercropAntagonist", ...base };
+  }
+  return null;
+}
+
+function issuesFor(cache: BedIssueCache, planting: Planting, intercrop = false): PlantingIssue[] {
   if (isSkippedPlan(planting)) return [];
   const { bed, ctx } = cache;
   const today = startOfDay(ctx.today);
@@ -521,6 +565,11 @@ function issuesFor(cache: BedIssueCache, planting: Planting): PlantingIssue[] {
 
   // §3.1 same cell, time overlap.
   for (const other of cache.sharing(planting)) {
+    if (intercrop || cache.isIntercrop(other)) {
+      const issue = intercropPairIssue(cache, planting, selfOcc, other);
+      if (issue) issues.push(issue);
+      continue;
+    }
     if (planting.status === "cleared" && other.status === "cleared") continue;
     const otherOcc = cache.occupancy(other);
     const selfFirst = time(selfOcc.start, -Infinity) < time(otherOcc.start, -Infinity);
@@ -578,7 +627,7 @@ function issuesFor(cache: BedIssueCache, planting: Planting): PlantingIssue[] {
   }
 
   // §3.2 crop rotation.
-  issues.push(...rotationIssues(cache, planting));
+  issues.push(...rotationIssues(cache, planting, intercrop));
   return issues;
 }
 
@@ -591,7 +640,7 @@ export function bedRotates(bed: { environmentType?: Bed["environmentType"] }): b
   return env !== "container" && env !== "windowsill";
 }
 
-function rotationIssues(cache: BedIssueCache, p: Planting): PlantingIssue[] {
+function rotationIssues(cache: BedIssueCache, p: Planting, intercrop = false): PlantingIssue[] {
   if (!bedRotates(cache.bed)) return [];
   const self = cache.info(p);
   if (self.family === "other" || self.perennial || self.season === null) return [];
@@ -649,9 +698,13 @@ function rotationIssues(cache: BedIssueCache, p: Planting): PlantingIssue[] {
   }
 
   // Same family earlier this season in the same cells (brassica after brassica: clubroot).
-  const selfStart = time(cache.occupancy(p).start, -Infinity);
+  // A deliberate intercrop pair that stands at the same time is no succession: the
+  // same-key intercrop rules speak for it (design intercropping §7).
+  const selfOcc = cache.occupancy(p);
+  const selfStart = time(selfOcc.start, -Infinity);
   const earlier = cache.inSeason(year, p).find((o) =>
-    sharing.has(o) && cache.info(o).family === self.family && time(cache.occupancy(o).start, -Infinity) < selfStart);
+    sharing.has(o) && cache.info(o).family === self.family && time(cache.occupancy(o).start, -Infinity) < selfStart
+    && !((intercrop || cache.isIntercrop(o)) && sharesTime(selfOcc, cache.occupancy(o))));
   if (earlier) {
     issues.push({
       severity: "info",

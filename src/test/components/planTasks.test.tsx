@@ -109,6 +109,21 @@ describe("completing a plan task", () => {
     expect(bed().plantings.find((p) => p.id === id)!.status).toBe("planned");
   });
 
+  it("checking off an intercrop plan's sowing task marks the intercrop planted, without asking about the main crop", async () => {
+    stop = startPlanTaskSync({ t, language: "en" });
+    useStore.getState().setCell(gid, bid, { cellX: 0, cellY: 0, plantId: "corn", plantedDate: "2027-04-20" });
+    const id = useStore.getState().addIntercrop(gid, bid, { plantId: "bean", cells: ["0-0"], plannedDate: "2027-05-20" })!;
+    const key = `${id}:sow_outdoors:0`;
+    expect(task(key)).toBeDefined();
+    confirmAnswer = false; // a question about the corn would leave the plan open
+    wrap(<CompleteButton id={key} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "complete" })); });
+    expect(bed().intercrops?.find((p) => p.id === id)).toMatchObject({ status: "growing", plantedDate: "2027-05-12" });
+    expect(bed().plantings.find((p) => p.plantId === "corn")!.status).toBe("growing");
+    expect(task(key)!.completedDate).toBe("2027-05-12");
+    expect(toasts.at(-1)!.message).toBe("Done and marked planted: Sow outdoors: Bush Bean");
+  });
+
   it("declining to clear the crop on the cells leaves the plan and the task open", async () => {
     stop = startPlanTaskSync({ t, language: "en" });
     useStore.getState().setCell(gid, bid, { cellX: 0, cellY: 0, plantId: "lettuce", plantedDate: "2027-04-01" });

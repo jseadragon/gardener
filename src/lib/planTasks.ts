@@ -34,6 +34,7 @@ import type { Task } from "@/types/task";
 import { familyOf } from "@/data/plantFamilies";
 import { groupIndex, occupancy, type OccupancyCtx } from "@/lib/occupancy";
 import { toDate } from "@/lib/format";
+import { layeredPlantings } from "@/lib/layers";
 
 export type PlanTaskKind = "sow_indoors" | "harden_off" | "transplant" | "sow_outdoors" | "fertilize" | "harvest" | "clear";
 
@@ -160,13 +161,21 @@ export function planTasks(p: Planting, plant: Plant | undefined, bed: Bed, ctx: 
   return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.key.localeCompare(b.key));
 }
 
-/** The tasks every planned and growing planting of a garden wants. */
+/**
+ * The tasks every planned and growing planting of a garden wants, both layers
+ * (design intercropping §4). Task ids are "<plantingId>:<kind>:<n>", so a
+ * current planting whose id was already used (an older build's duplicate that the
+ * load-time dedupeIds has not repaired yet) is skipped: its tasks would merge
+ * with the first one's (§5.1, last-resort guard).
+ */
 export function gardenPlanTasks(garden: Garden, ctx: Omit<PlanTaskCtx, "gardenId" | "gardenCreatedAt">): DesiredTask[] {
   const full: PlanTaskCtx = { ...ctx, gardenId: garden.id, gardenCreatedAt: garden.createdAt };
   const out: DesiredTask[] = [];
+  const seen = new Set<string>();
   for (const bed of garden.beds) {
-    for (const p of bed.plantings ?? []) {
-      if (p.status === "cleared") continue;
+    for (const { planting: p } of layeredPlantings(bed)) {
+      if (p.status === "cleared" || seen.has(p.id)) continue;
+      seen.add(p.id);
       out.push(...planTasks(p, ctx.plantMap.get(p.plantId), bed, full));
     }
   }

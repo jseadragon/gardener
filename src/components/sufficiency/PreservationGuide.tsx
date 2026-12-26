@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import type { Plant, PreservationMethod, SeedSavingInfo } from "@/types/plant";
 import type { Tone } from "@/components/ui/tone";
 import { propagation } from "@/lib/seedViability";
+import { currentPlantIds } from "@/lib/layers";
 
 const METHOD_ICON: Record<PreservationMethod, LucideIcon> = {
   canning: CookingPot,
@@ -40,7 +41,8 @@ export function PreservationGuide() {
 
   const planted = useMemo(() => {
     const ids = new Set<string>();
-    for (const g of gardens) for (const b of g.beds) for (const c of b.cells) ids.add(c.plantId);
+    // Both layers: growing intercrops are in the garden too (design intercropping §4).
+    for (const g of gardens) for (const b of g.beds) for (const id of currentPlantIds(b)) ids.add(id);
     return [...ids].map((id) => plantMap.get(id)).filter((p): p is Plant => !!p);
   }, [gardens, plantMap]);
 

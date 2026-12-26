@@ -9,6 +9,7 @@ import { usePlantName } from "@/hooks/usePlantName";
 import { useFormat } from "@/hooks/useFormat";
 import { useOpenAddParamsOnNavigate } from "@/hooks/useOpenAddOnNavigate";
 import { todayISO, toDate, toISODate } from "@/lib/format";
+import { findPlanting } from "@/lib/layers";
 import type { HarvestEntry } from "@/types/harvest";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -108,7 +109,8 @@ export function HarvestLog() {
     if (!plantingId || !plantId || !bedId) return undefined;
     for (const g of useStore.getState().gardens) {
       const bed = g.beds.find((b) => b.id === bedId);
-      if (bed) return bed.plantings?.some((p) => p.id === plantingId && p.plantId === plantId) ? { plantingId, plantId, bedId } : undefined;
+      // Either layer (design intercropping §4).
+      if (bed) return findPlanting(bed, plantingId)?.planting.plantId === plantId ? { plantingId, plantId, bedId } : undefined;
     }
     return undefined;
   }, []);

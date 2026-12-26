@@ -21,7 +21,8 @@ import { Tabs } from "@/components/ui/Tabs";
 import { Button } from "@/components/ui/Button";
 import { HowCalculated, KeyFigures, Meter } from "@/components/ui/charts";
 import { ANNUAL_YIELD } from "@/types/animal";
-import { plantsOnRows } from "@/lib/plantCounts";
+import { plantsInBed } from "@/lib/plantCounts";
+import { currentPlantIds } from "@/lib/layers";
 import { PlantingAdvisor } from "./PlantingAdvisor";
 import { HarvestReady } from "./HarvestReady";
 import { TodayTasks } from "./TodayTasks";
@@ -80,11 +81,12 @@ export function Dashboard() {
 
   const totalBeds = gardens.reduce((s, g) => s + g.beds.length, 0);
   const totalPlantings = useMemo(
-    () => gardens.reduce((s, g) => s + g.beds.reduce((sb, b) => sb + plantsOnRows(b, plantMap, gridCellSizeCm), 0), 0),
+    () => gardens.reduce((s, g) => s + g.beds.reduce((sb, b) => sb + plantsInBed(b, plantMap, gridCellSizeCm), 0), 0),
     [gardens, plantMap, gridCellSizeCm],
   );
   const uniquePlantIds = new Set<string>();
-  for (const g of gardens) for (const b of g.beds) for (const c of b.cells) uniquePlantIds.add(c.plantId);
+  // Rows and growing intercrops (design intercropping §4).
+  for (const g of gardens) for (const b of g.beds) for (const id of currentPlantIds(b)) uniquePlantIds.add(id);
 
   // Season figures come from lib/metrics.ts so they match the analysis pages.
   const m = useGardenMetrics();

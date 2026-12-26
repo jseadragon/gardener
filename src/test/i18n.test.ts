@@ -64,6 +64,54 @@ function usedKeys(): Map<string, string> {
   return found;
 }
 
+/**
+ * Keys that occur twice in one object of a raw JSON text, as dotted paths.
+ * JSON.parse keeps the last one silently, so a merge that adds the same key
+ * in two places would hide a translation (design intercropping §9).
+ */
+function duplicateJsonKeys(text: string): string[] {
+  type Frame = { keys: Set<string> | null; path: string; expectKey: boolean; lastKey: string };
+  const stack: Frame[] = [];
+  const dups: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const top = stack[stack.length - 1];
+    if (ch === '"') {
+      let j = i + 1;
+      let raw = "";
+      while (j < text.length && text[j] !== '"') {
+        if (text[j] === "\\") { raw += text.slice(j, j + 2); j += 2; } else { raw += text[j]; j++; }
+      }
+      i = j;
+      if (top?.keys && top.expectKey) {
+        const key = JSON.parse(`"${raw}"`) as string;
+        if (top.keys.has(key)) dups.push(top.path + key);
+        top.keys.add(key);
+        top.lastKey = key;
+        top.expectKey = false;
+      }
+    } else if (ch === "{" || ch === "[") {
+      const path = !top ? "" : top.keys ? `${top.path}${top.lastKey}.` : top.path;
+      stack.push({ keys: ch === "{" ? new Set() : null, path, expectKey: ch === "{", lastKey: "" });
+    } else if (ch === "}" || ch === "]") {
+      stack.pop();
+    } else if (ch === "," && top?.keys) {
+      top.expectKey = true;
+    }
+  }
+  return dups;
+}
+
+describe("duplicate keys", () => {
+  it("the check finds a repeated key within one object, not across objects", () => {
+    expect(duplicateJsonKeys('{"a": {"x": "1", "y": "\\"x\\"", "x": "2"}, "b": {"x": "3"}, "c": ["x", "x"]}')).toEqual(["a.x"]);
+  });
+
+  it.each(LOCALES)("%s has no key twice in one object", (lang) => {
+    expect(duplicateJsonKeys(readFileSync(join(LOCALE_DIR, lang, "translation.json"), "utf8"))).toEqual([]);
+  });
+});
+
 describe("Translations", () => {
   it("never ends a sentence on a short date ('17. Okt.' + '.' → double period)", () => {
     for (const lang of LOCALES) {

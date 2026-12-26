@@ -734,6 +734,9 @@
       "canvasLabel": "{{name}}, fri bädd, {{size}}",
       "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} planta",
       "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plantor"
+    },
+    "intercrop": {
+      "label": "Medgröda"
     }
   },
   "plants": {
@@ -2500,6 +2503,8 @@
     "rotationBreak_other": "Samma växtfamilj som {{other}} här för {{count}} säsonger sedan – familjen behöver {{years}} års uppehåll",
     "rotationOrder": "Stort näringsbehov efter stort näringsbehov – här passar växter med måttligt näringsbehov bättre",
     "sameSeasonFamily": "{{other}} från samma växtfamilj har redan vuxit här den här säsongen",
+    "intercropSameCrop": "{{plant}} växer redan här – samma gröda som medgröda räknar skörden två gånger",
+    "intercropAntagonist": "{{plant}} och {{other}} hämmar varandra på samma yta",
     "tooDense": "{{plant}}: {{perSquare}} per ruta, tätare än plantavståndet tillåter"
   },
   "advisor": {

@@ -33,14 +33,14 @@ import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { generateShareUrl } from "@/lib/sharing";
 import { importedBedIntercrops, importedBedPlantings } from "@/lib/plantings";
-import { bedIntercrops } from "@/lib/layers";
+import { bedIntercrops, layeredPlantings } from "@/lib/layers";
 import { bedAt, isSkippedPlan, seasonOf, suggestPlannedDate } from "@/lib/occupancy";
 import { historySeasonCount } from "@/lib/lifecycle";
 import { toISODate } from "@/lib/format";
 import { getGardenSowingAgenda, getPlantableNow } from "@/lib/advisor";
 import { usePointerFine } from "./usePointerFine";
 import { validatePlacement, analyzeNeighbours, getCellConflicts, getPlacementHints } from "@/lib/placementValidation";
-import { bedCellCm, bedLayout, plantsOnRows } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, plantsInBed, plantsOnRows } from "@/lib/plantCounts";
 import { bedFreeRoom, dropCell, findFreeSpot, rectKeys, stationRect, takenKeys } from "@/lib/freeBeds";
 import { usePlantingSize } from "./usePlantingSize";
 import { recommendBedPlanting, getRecommendedPlants, type PlantingStrategy, type PlantingDirection } from "@/lib/bedRecommendation";
@@ -756,9 +756,10 @@ export function GardenPlanner() {
   }, [setSearchParams, setFeedback]);
 
   // --- Derived for rendering -------------------------------------------------
-  const hasGrowing = !!activeGarden?.beds.some((b) => b.plantings.some((p) => p.status === "growing"));
+  // Both layers: the end-season dialog offers growing intercrops too (endSeasonItems).
+  const hasGrowing = !!activeGarden?.beds.some((b) => layeredPlantings(b).some((e) => e.planting.status === "growing"));
   const totalPlants = useMemo(
-    () => activeGarden?.beds.reduce((s, b) => s + plantsOnRows(b, plantMap, gridCellSizeCm), 0) ?? 0,
+    () => activeGarden?.beds.reduce((s, b) => s + plantsInBed(b, plantMap, gridCellSizeCm), 0) ?? 0,
     [activeGarden, plantMap, gridCellSizeCm],
   );
   const inspectedCell = shownBed && inspectKey ? shownBed.cells.find((c) => `${c.cellX}-${c.cellY}` === inspectKey) : undefined;

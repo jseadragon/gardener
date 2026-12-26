@@ -734,6 +734,9 @@
       "canvasLabel": "{{name}}, Freiformbeet, {{size}}",
       "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} Pflanze",
       "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} Pflanzen"
+    },
+    "intercrop": {
+      "label": "Mischkultur"
     }
   },
   "plants": {
@@ -2500,6 +2503,8 @@
     "rotationBreak_other": "Gleiche Pflanzenfamilie wie {{other}} hier vor {{count}} Saisons – diese Familie braucht {{years}} Jahre Pause",
     "rotationOrder": "Starkzehrer nach Starkzehrern – hier passen besser Mittelzehrer",
     "sameSeasonFamily": "{{other}} aus derselben Pflanzenfamilie stand diese Saison schon hier",
+    "intercropSameCrop": "{{plant}} wächst hier schon – dieselbe Kultur als Mischkultur zählt ihren Ertrag doppelt",
+    "intercropAntagonist": "{{plant}} und {{other}} hemmen sich gegenseitig auf derselben Fläche",
     "tooDense": "{{plant}}: {{perSquare}} pro Feld, dichter als der Pflanzabstand erlaubt"
   },
   "advisor": {

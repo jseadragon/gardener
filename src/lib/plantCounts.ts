@@ -232,10 +232,14 @@ export function plantingAreaM2(p: Planting, plant: Plant | undefined, bed: Count
   const cm = bedCellCm(bed, gridCellSizeCm);
   if (plantingLayout(p, bed) === "grid") return keys * plantAreaM2(plant, cm);
   const cell = (cm / 100) ** 2;
-  const spacing = plant && plant.spacingCm > 0
+  return Math.min(plantsInPlanting(p, plant, bed, gridCellSizeCm) * spacingAreaM2(plant, cell), keys * cell);
+}
+
+/** The crop's spacing area in m² (spacing × row spacing), `cell` for crops without a spacing. */
+function spacingAreaM2(plant: Pick<Plant, "spacingCm" | "rowSpacingCm"> | undefined, cell: number): number {
+  return plant && plant.spacingCm > 0
     ? (plant.spacingCm / 100) * ((plant.rowSpacingCm > 0 ? plant.rowSpacingCm : plant.spacingCm) / 100)
     : cell;
-  return Math.min(plantsInPlanting(p, plant, bed, gridCellSizeCm) * spacing, keys * cell);
 }
 
 /**
@@ -284,6 +288,102 @@ export function plantsOnRows(
 ): number {
   let total = 0;
   for (const n of plantsByCrop(bed, rows, plantMap, gridCellSizeCm).values()) total += n;
+  return total;
+}
+
+// --- intercrops (design intercropping §4, §6) ----------------------------------------
+
+type IntercropBed = CountBed & Pick<Bed, "width" | "height" | "paths">;
+
+/**
+ * Keys of `keys` that are cells of the bed as it stands: "x-y" in bounds and
+ * not a path, without duplicates (the rule of lib/occupancy.ts usableCells,
+ * repeated here because this module depends on no planner module). Intercrop
+ * keys are fitted on every new-build write; an older build's resize may leave
+ * keys outside until then (design intercropping §5.1).
+ */
+export function usableKeyCount(keys: readonly CellKey[], bed: Pick<Bed, "width" | "height" | "paths">): number {
+  const width = Math.max(0, Math.floor(Number(bed.width) || 0));
+  const height = Math.max(0, Math.floor(Number(bed.height) || 0));
+  const paths = new Set(Array.isArray(bed.paths) ? bed.paths : []);
+  const seen = new Set<string>();
+  for (const key of keys) {
+    const xy = typeof key === "string" ? /^(\d+)-(\d+)$/.exec(key) : null;
+    if (!xy || Number(xy[1]) >= width || Number(xy[2]) >= height || paths.has(key)) continue;
+    seen.add(key);
+  }
+  return seen.size;
+}
+
+/**
+ * The bed's growing intercrops as lib/layers.ts layeredPlantings counts them
+ * (repeated here: this module may not import lib/layers.ts): `bed.intercrops`
+ * read defensively, an intercrop whose id a main planting or an earlier
+ * intercrop already holds (an unrepaired duplicate) left out.
+ */
+function growingIntercrops(bed: Pick<Bed, "plantings" | "intercrops">): Planting[] {
+  const list: unknown = bed.intercrops;
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const seen = new Set((Array.isArray(bed.plantings) ? bed.plantings : []).map((p) => p?.id));
+  const out: Planting[] = [];
+  for (const p of list as Planting[]) {
+    if (!isRecord(p) || seen.has(p.id)) continue;
+    seen.add(p.id);
+    if (p.status === "growing" && Array.isArray(p.cells)) out.push(p);
+  }
+  return out;
+}
+
+/** Plants of an intercrop on its usable keys: plantsInPlanting's rule (count, else the layout's default) over those keys. */
+export function intercropPlants(p: Planting, plant: Plant | undefined, bed: IntercropBed, gridCellSizeCm: number): number {
+  return plantsOnKeys(p, usableKeyCount(p.cells, bed), plant, bed, gridCellSizeCm);
+}
+
+/**
+ * Credited growing area of an intercrop in m² (design intercropping §6), in
+ * every layout: min(plants × the crop's spacing area, usable keys × cell
+ * area). Plantings of other layers take no share of it and no bed cap
+ * applies: the footprint bounds each intercrop. Classic beds use this too,
+ * not plantAreaM2's per-cell floor, which would credit a pumpkin on nine
+ * 30 cm cells with nine times its spacing.
+ */
+export function intercropAreaM2(p: Planting, plant: Plant | undefined, bed: IntercropBed, gridCellSizeCm: number): number {
+  const keys = usableKeyCount(p.cells, bed);
+  if (keys === 0) return 0;
+  const cell = (bedCellCm(bed, gridCellSizeCm) / 100) ** 2;
+  return Math.min(plantsOnKeys(p, keys, plant, bed, gridCellSizeCm) * spacingAreaM2(plant, cell), keys * cell);
+}
+
+/**
+ * Plants per crop in a bed now: plantsByCrop over its rows (`bed.cells`, the
+ * main layer) plus intercropPlants of every growing intercrop. A bed without
+ * intercrops gives exactly plantsByCrop(bed, bed.cells, …).
+ */
+export function plantsByCropInBed(
+  bed: Pick<Bed, "plantings" | "layout" | "cellSizeCm" | "cells" | "intercrops" | "width" | "height" | "paths">,
+  plantMap: ReadonlyMap<string, Plant> | null | undefined,
+  gridCellSizeCm: number,
+): Map<string, number> {
+  const out = plantsByCrop(bed, Array.isArray(bed.cells) ? bed.cells : [], plantMap, gridCellSizeCm);
+  for (const p of growingIntercrops(bed)) {
+    const n = intercropPlants(p, plantMap?.get(p.plantId), bed, gridCellSizeCm);
+    if (n > 0) out.set(p.plantId, (out.get(p.plantId) ?? 0) + n);
+  }
+  return out;
+}
+
+/**
+ * All plants in a bed now, both layers ("3 corn, 9 beans, 4 pumpkins" adds up
+ * to 16): plantsOnRows plus intercropPlants of every growing intercrop. A bed
+ * without intercrops gives exactly plantsOnRows(bed, …).
+ */
+export function plantsInBed(
+  bed: Pick<Bed, "plantings" | "layout" | "cellSizeCm" | "cells" | "intercrops" | "width" | "height" | "paths">,
+  plantMap: ReadonlyMap<string, Plant> | null | undefined,
+  gridCellSizeCm: number,
+): number {
+  let total = plantsOnRows(bed, plantMap, gridCellSizeCm);
+  for (const p of growingIntercrops(bed)) total += intercropPlants(p, plantMap?.get(p.plantId), bed, gridCellSizeCm);
   return total;
 }
 

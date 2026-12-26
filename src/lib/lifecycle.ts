@@ -12,6 +12,7 @@ import { addDays, format, startOfDay } from "date-fns";
 import type { Bed, CellKey, Garden, Planting, SeasonArchive } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { bedIntercrops, cellKey, isIsoDay, newPlantingId, splitPlanting } from "@/lib/plantings";
+import { layeredPlantings } from "@/lib/layers";
 import { isSkippedPlan, occupancy, plantingSeason, seasonOf, type OccupancyCtx } from "@/lib/occupancy";
 import { harvestStatus, isPerennial } from "@/lib/season";
 import { bedCellCm, bedLayout, DEFAULT_METRIC_GRID_CM, plantingLayout, plantsInPlanting } from "@/lib/plantCounts";
@@ -184,13 +185,13 @@ function openEnded(plant: Plant): boolean {
   return isPerennial(plant) || plant.harvestDaysMax >= 365;
 }
 
-/** Every growing planting of the garden with what ending the season does to it, bed by bed. */
+/** Every growing planting of the garden, both layers, with what ending the season does to it, bed by bed. */
 export function endSeasonItems(garden: Garden, ctx: OccupancyCtx): EndSeasonItem[] {
   const today = startOfDay(ctx.today);
   const todayIso = isoDay(today);
   const items: EndSeasonItem[] = [];
   for (const bed of garden.beds) {
-    for (const p of bed.plantings) {
+    for (const { planting: p } of layeredPlantings(bed)) {
       if (p.status !== "growing") continue;
       if (isFutureGrowing(p, todayIso)) {
         items.push({ bedId: bed.id, bedName: bed.name, planting: p, kind: "future" });
@@ -290,7 +291,8 @@ function addCrop(bed: SeasonBed, plantId: string, cells: number, areaM2?: number
  * history, plans or an archive, newest first. Beds come from the plantings'
  * history; beds an archive still holds a copy of (not in `mappedBedIds`, or
  * mapped but deleted since) come from the archive, read-only, in the same entry. A season is never
- * listed twice. Skipped plans are left out.
+ * listed twice. Skipped plans are left out. Plantings of both layers count
+ * (design intercropping §4): an intercrop adds its crop, cells and plants.
  */
 export function gardenSeasonsList(garden: Garden, archives: SeasonArchive[], ctx: OccupancyCtx, gridCellSizeCm = DEFAULT_METRIC_GRID_CM): SeasonEntry[] {
   const entries = new Map<number, SeasonEntry>();
@@ -303,7 +305,7 @@ export function gardenSeasonsList(garden: Garden, archives: SeasonArchive[], ctx
     return e;
   };
   for (const bed of garden.beds) {
-    for (const p of bed.plantings ?? []) {
+    for (const { planting: p } of layeredPlantings(bed)) {
       if (isSkippedPlan(p)) continue;
       const season = plantingSeason(p, ctx);
       if (season === null) continue;
@@ -383,8 +385,8 @@ export interface DuePlan {
 }
 
 /**
- * Plans that go into the ground by `until` (inclusive), across all gardens,
- * including overdue ones that are still plans; earliest first.
+ * Plans of both layers that go into the ground by `until` (inclusive), across
+ * all gardens, including overdue ones that are still plans; earliest first.
  */
 export function plansDueBy(gardens: Garden[], today: Date, until: Date): DuePlan[] {
   const todayIso = isoDay(startOfDay(today));
@@ -392,7 +394,7 @@ export function plansDueBy(gardens: Garden[], today: Date, until: Date): DuePlan
   const out: DuePlan[] = [];
   for (const g of gardens) {
     for (const bed of g.beds) {
-      for (const p of bed.plantings ?? []) {
+      for (const { planting: p } of layeredPlantings(bed)) {
         if (p.status !== "planned" || !p.plannedDate || p.plannedDate > untilIso) continue;
         out.push({ gardenId: g.id, gardenName: g.name, bed, planting: p, overdue: p.plannedDate < todayIso });
       }
@@ -415,13 +417,13 @@ export function clampToToday(date: string | undefined, today: string): string {
 }
 
 /**
- * How many seasons of history a bed holds (cleared crops, skipped plans
- * excluded), for the delete confirmation. Rows whose season cannot be told
+ * How many seasons of history a bed holds (cleared crops of both layers,
+ * skipped plans excluded), for the delete confirmation. Rows whose season cannot be told
  * (no dates, no season, no garden creation date) are not counted.
  */
 export function historySeasonCount(bed: Bed, ctx: OccupancyCtx): number {
   const seasons = new Set<number>();
-  for (const p of bed.plantings) {
+  for (const { planting: p } of layeredPlantings(bed)) {
     if (p.status !== "cleared" || isSkippedPlan(p)) continue;
     const season = plantingSeason(p, ctx);
     if (season !== null) seasons.add(season);

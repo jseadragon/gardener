@@ -765,6 +765,9 @@
       "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} planta",
       "a11yPlanting_many": "{{plant}}, {{size}}, {{count}} plantas",
       "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plantas"
+    },
+    "intercrop": {
+      "label": "Cultivo intercalado"
     }
   },
   "plants": {
@@ -2628,6 +2631,8 @@
     "rotationBreak_other": "Misma familia botánica que {{other}} aquí hace {{count}} temporadas: esta familia necesita {{years}} años de descanso",
     "rotationOrder": "Muy exigente tras muy exigentes: aquí irían mejor las medianamente exigentes",
     "sameSeasonFamily": "{{other}}, de la misma familia botánica, ya creció aquí esta temporada",
+    "intercropSameCrop": "{{plant}} ya crece en este terreno: el mismo cultivo como cultivo intercalado cuenta su cosecha dos veces",
+    "intercropAntagonist": "{{plant}} y {{other}} se perjudican mutuamente en el mismo terreno",
     "tooDense": "{{plant}}: {{perSquare}} por casilla, más denso de lo que permite la separación"
   },
   "advisor": {

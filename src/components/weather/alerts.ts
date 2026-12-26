@@ -11,6 +11,7 @@ import { alertMemberIds, getAllAlerts, isCardDismissed, groupAlerts, type AlertG
 import { useToast } from "@/components/ui/Toast";
 import type { WeatherForecastItem } from "@/types/weather";
 import type { Plant } from "@/types/plant";
+import { currentPlantIds } from "@/lib/layers";
 import type { Tone } from "@/components/ui/tone";
 
 export const ALERT_ICON: Record<WeatherAlert["type"], LucideIcon> = {
@@ -46,7 +47,8 @@ export function useWeatherAlerts(forecast: WeatherForecastItem[] | undefined, me
   const beds = useMemo(() => gardens.flatMap((g) => g.beds), [gardens]);
   const plantedPlants = useMemo(() => {
     const ids = new Set<string>();
-    for (const b of beds) for (const c of b.cells) ids.add(c.plantId);
+    // Rows and growing intercrops (design intercropping §4).
+    for (const b of beds) for (const id of currentPlantIds(b)) ids.add(id);
     return Array.from(ids).map((id) => plantMap.get(id)).filter((p): p is Plant => !!p);
   }, [beds, plantMap]);
   return useMemo(() => {

@@ -5,6 +5,7 @@ import { ChartGantt, ChevronDown, TriangleAlert } from "lucide-react";
 import type { Bed, Planting } from "@/types/garden";
 import { bedIssues, isSkippedPlan, occupancy, seasonStart, type OccupancyCtx, type PlantingIssue } from "@/lib/occupancy";
 import { cn } from "@/lib/cn";
+import { layeredPlantings } from "@/lib/layers";
 import { useFormat } from "@/hooks/useFormat";
 import { cropLabel, usePlantName } from "@/hooks/usePlantName";
 import { useIssueText } from "@/hooks/useIssueText";
@@ -27,6 +28,8 @@ interface Props {
 
 interface Row {
   planting: Planting;
+  /** A planting of the intercrop layer (design intercropping §4): the row says so. */
+  intercrop: boolean;
   status: PlantingRowStatus;
   start: Date;
   /** null = until cleared (perennials, crops without a harvest window). */
@@ -50,7 +53,7 @@ const BAR: Record<PlantingRowStatus, { className: string; style?: CSSProperties 
 
 /**
  * The bed's timeline for one season (design §4.1, optional "Timeline"): one
- * row per planting block that stands in the bed during the season, with its
+ * row per planting block of either layer that stands in the bed during the season, with its
  * status (icon + text), cells, dates and same-cell overlaps in text; the bars
  * on the month axis repeat that for sighted users and are hidden from screen
  * readers. A closed disclosure under the bed, so the editor stays as it was.
@@ -66,7 +69,7 @@ export const BedTimeline = memo(function BedTimeline({ bed, ctx, season, month =
     const span = differenceInCalendarDays(to, from);
     const pct = (d: Date) => Math.min(100, Math.max(0, (differenceInCalendarDays(d, from) / span) * 100));
     const out: Row[] = [];
-    for (const p of bed.plantings) {
+    for (const { planting: p, layer } of layeredPlantings(bed)) {
       if (isSkippedPlan(p)) continue;
       const occ = occupancy(p, bed, ctx);
       const start = occ.start ?? from;
@@ -75,6 +78,7 @@ export const BedTimeline = memo(function BedTimeline({ bed, ctx, season, month =
       const right = occ.end ? pct(occ.end) : 100;
       out.push({
         planting: p,
+        intercrop: layer === "intercrop",
         status: plantingRowStatus(p, ctx.today),
         start,
         end: occ.end,
@@ -184,7 +188,7 @@ function TimelineBody({ rows, bed, from, month, ctx }: { rows: Row[]; bed: Bed; 
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">{cropLabel(getPlantName(r.planting.plantId), r.planting.variety)}</span>
                   <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    {plantingSize(r.planting, bed)} · {dates(r)}
+                    {[r.intercrop ? t("planner.intercrop.label") : null, plantingSize(r.planting, bed), dates(r)].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <Badge tone={tone} icon={icon}>{t(`planner.plan.status.${r.status}`)}</Badge>

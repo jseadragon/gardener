@@ -3,12 +3,13 @@ import type { Bed, Garden, Planting } from "@/types/garden";
 import type { Animal } from "@/types/animal";
 import type { PantryItem } from "@/types/pantry";
 import { PRODUCT_NUTRITION } from "@/types/animal";
-import { bedPlantAreas, capToConsumption, DAILY_KCAL_PER_PERSON, getForecastProductKg, plantAreaM2, PRODUCT_TYPES } from "@/lib/metrics";
+import { bedCropAreas, bedPlantAreas, capToConsumption, DAILY_KCAL_PER_PERSON, getForecastProductKg, intercropAreas, plantAreaM2, PRODUCT_TYPES } from "@/lib/metrics";
 import { addWeeks, addDays, parseISO, getMonth } from "date-fns";
 import { bedAt, cachedOccupancy, isSkippedPlan, occupancy, plantingsAt, seasonOf, usableCells, type OccupancyCtx, type OccupancyOf } from "@/lib/occupancy";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import { getPhaseWindows, plantedHarvestWindow } from "@/lib/season";
-import { bedCellCm, plantingKeyAreaM2, plantingLayout } from "@/lib/plantCounts";
+import { bedCellCm, intercropAreaM2, plantingKeyAreaM2, plantingLayout } from "@/lib/plantCounts";
+import { findPlanting, layeredPlantings, type Layer } from "@/lib/layers";
 
 // --- Types ---
 
@@ -179,7 +180,7 @@ const SUGGESTIONS: Record<string, string> = {
 
 // --- Core Functions ---
 
-/** Credited growing area of one crop over all beds (lib/metrics bedPlantAreas; one cell per plant without `plants`). */
+/** Credited growing area of one crop over all beds, both layers (lib/metrics bedCropAreas; one cell per plant without `plants`). */
 export function estimatePlantArea(
   gardens: Garden[],
   plantId: string,
@@ -188,7 +189,7 @@ export function estimatePlantArea(
 ): number {
   let area = 0;
   for (const g of gardens) for (const b of g.beds) {
-    for (const r of bedPlantAreas(b, plants ?? null, gridCellSizeCm)) if (r.plantId === plantId) area += r.areaM2;
+    for (const r of bedCropAreas(b, plants ?? null, gridCellSizeCm)) if (r.plantId === plantId) area += r.areaM2;
   }
   return area;
 }
@@ -332,14 +333,35 @@ function classicKeyArea(p: Planting, plant: Plant, bed: Bed, usableCount: number
  *    the year, so a harvest next year is never drawn in this year's months).
  *    Perennials and crops without a window keep their kg but get no months.
  *
+ *  - Intercrops (design intercropping §6): intercropAreaM2 in every layout,
+ *    no density pass and no overlap share, so they neither take area from the
+ *    main layer nor from each other; harvest months as above. Main-layer
+ *    forecasts never look at intercrops (plantingsAt and bedAt are main-only).
+ *
  * Null for crops the catalog does not know and for skipped plans.
  * `occOf` lets a caller that forecasts many plantings of one bed share one
- * occupancy cache (lib/analytics.ts); the result is the same.
+ * occupancy cache (lib/analytics.ts); the result is the same. `layer` is the
+ * planting's layer when the caller knows it; otherwise it is looked up
+ * (findPlanting; a planting that is not stored counts as main).
  */
-export function forecastPlanting(p: Planting, bed: Bed, ctx: ForecastCtx, occOf: OccupancyOf = occupancy): PlantingForecast | null {
+export function forecastPlanting(p: Planting, bed: Bed, ctx: ForecastCtx, occOf: OccupancyOf = occupancy, layer?: Layer): PlantingForecast | null {
   const plant = ctx.plantMap.get(p.plantId);
   if (!plant || isSkippedPlan(p)) return null;
   const occ = occOf(p, bed, ctx);
+  const result = (areaM2: number): PlantingForecast => ({
+    plantingId: p.id,
+    plantId: p.plantId,
+    season: occ.start ? seasonOf(occ.start, ctx.locationLat) : null,
+    areaM2,
+    kg: areaM2 * (plant.expectedYieldKgPerM2 ?? 0),
+    harvest: occ.harvest ? { start: occ.harvest.start, end: occ.harvest.end } : null,
+    harvestMonths: occ.harvest ? windowYearMonths(occ.harvest.start, occ.harvest.end) : [],
+  });
+  const intercrop = layer !== undefined
+    ? layer === "intercrop"
+    : Array.isArray(bed.intercrops) && bed.intercrops.length > 0 && findPlanting(bed, p.id)?.layer === "intercrop";
+  if (intercrop) return result(intercropAreaM2(p, plant, bed, ctx.gridCellSizeCm));
+
   const from = occ.start ?? new Date(ctx.today.getFullYear(), ctx.today.getMonth(), ctx.today.getDate());
   // occ.end is the day the cells are free again: the last day in the bed is the one before.
   const lastDay = occ.end ? addDays(occ.end, -1) : addDays(from, 364);
@@ -368,19 +390,11 @@ export function forecastPlanting(p: Planting, bed: Bed, ctx: ForecastCtx, occOf:
     const all = total.get(k) ?? 0;
     areaM2 += perPlant * (mine > 0 && all > 0 ? mine / all : 1);
   }
-  return {
-    plantingId: p.id,
-    plantId: p.plantId,
-    season: occ.start ? seasonOf(occ.start, ctx.locationLat) : null,
-    areaM2,
-    kg: areaM2 * (plant.expectedYieldKgPerM2 ?? 0),
-    harvest: occ.harvest ? { start: occ.harvest.start, end: occ.harvest.end } : null,
-    harvestMonths: occ.harvest ? windowYearMonths(occ.harvest.start, occ.harvest.end) : [],
-  };
+  return result(areaM2);
 }
 
 /**
- * Forecasts of every planned planting (status "planned": not in the ground
+ * Forecasts of every planned planting of both layers (status "planned": not in the ground
  * yet), computed once and then summed per season (summarizePlanned) or per
  * month (plannedKgByMonth). Growing crops are the current forecast and cleared
  * ones are history, so no planting is ever counted twice. An overdue plan
@@ -397,9 +411,9 @@ export function plannedPlantingForecasts(gardens: Garden[], ctx: Omit<ForecastCt
   for (const g of gardens) {
     const gctx: ForecastCtx = { ...ctx, gardenCreatedAt: g.createdAt };
     for (const b of g.beds) {
-      for (const p of b.plantings ?? []) {
+      for (const { planting: p, layer } of layeredPlantings(b)) {
         if (p.status !== "planned") continue;
-        const fc = forecastPlanting(p, b, gctx, occOf);
+        const fc = forecastPlanting(p, b, gctx, occOf, layer);
         if (!fc || fc.areaM2 <= 0 || (fc.harvest && fc.harvest.end < today)) continue;
         out.push(fc);
       }
@@ -436,9 +450,9 @@ export function plannedKgByMonth(forecasts: PlantingForecast[], year: number): n
   return out;
 }
 
-/** Whether any bed holds a plan that is not planted yet. */
+/** Whether any bed holds a plan (either layer) that is not planted yet. */
 export function hasPlannedPlantings(gardens: Garden[]): boolean {
-  return gardens.some((g) => g.beds.some((b) => (b.plantings ?? []).some((p) => p.status === "planned")));
+  return gardens.some((g) => g.beds.some((b) => layeredPlantings(b).some((e) => e.planting.status === "planned")));
 }
 
 export function calculateSufficiency(
@@ -476,6 +490,14 @@ export function calculateSufficiency(
         if (plantedDate) existing.planted.add(plantedDate);
         plantAreas.set(r.plantId, existing);
       });
+      // Growing intercrops (design intercropping §6): their own area, no share with the main layer.
+      for (const r of intercropAreas(b, plantMap, gridCellSizeCm)) {
+        const existing = plantAreas.get(r.plantId) ?? { area: 0, protections: [], planted: new Set<string>() };
+        existing.area += r.areaM2;
+        if (!existing.protections.includes(protection)) existing.protections.push(protection);
+        if (r.plantedDate) existing.planted.add(r.plantedDate);
+        plantAreas.set(r.plantId, existing);
+      }
     }
   }
 

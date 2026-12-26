@@ -23,6 +23,7 @@ import { PlantableNowRows, useVisibleAgendaRows } from "./PlantableNowList";
 import { useSowingAgenda } from "@/hooks/useSowingAgenda";
 import { autumnPhaseWindows } from "@/lib/advisor";
 import { isSkippedPlan, occupancy, type OccupancyCtx } from "@/lib/occupancy";
+import { layeredPlantings, type LayeredPlanting } from "@/lib/layers";
 import { useToday } from "@/hooks/useToday";
 
 interface Range {
@@ -44,6 +45,8 @@ interface PlantTimeline {
   done?: Phase;
   /** Past years: one segment per planting (successions stay apart), from history. */
   history?: HistorySegment[];
+  /** The crop stands in this bed only as an intercrop (design intercropping §4): the row says so. */
+  intercrop?: boolean;
 }
 
 interface HistorySegment {
@@ -51,6 +54,23 @@ interface HistorySegment {
   inBed: Range;
   /** Planting and harvest bars; none for undated history (older archives only know the season). */
   bars: Array<{ phase: Phase; range: Range }>;
+}
+
+/**
+ * The crops a bed holds now: its rows (`bed.cells`, the main layer) and its
+ * growing intercrops (design intercropping §4), each with whether it stands
+ * there only as an intercrop. Rows come first, in row order.
+ */
+function currentCrops(bed: Bed): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const c of bed.cells) out.set(c.plantId, false);
+  for (const p of growingIntercrops(bed)) if (!out.has(p.plantId)) out.set(p.plantId, true);
+  return out;
+}
+
+/** The bed's growing intercrops, as layeredPlantings counts them. */
+function growingIntercrops(bed: Bed): Planting[] {
+  return layeredPlantings(bed).flatMap((e: LayeredPlanting) => (e.layer === "intercrop" && e.planting.status === "growing" ? [e.planting] : []));
 }
 
 /** Rows of "Jetzt dran" before "n weitere anzeigen" — the same cap as the sowing list. */
@@ -65,6 +85,8 @@ export function SeasonTimeline() {
   const { gardens, lastFrostDate, locationLat } = useStore(useShallow((s) => ({ gardens: s.gardens, lastFrostDate: s.lastFrostDate, locationLat: s.locationLat })));
   const plantMap = usePlantMap();
   const getPlantName = usePlantName();
+  /** The crop's name, marked when it stands in the bed only as an intercrop. */
+  const cropName = (tl: PlantTimeline) => (tl.intercrop ? `${getPlantName(tl.plantId)} · ${t("planner.intercrop.label")}` : getPlantName(tl.plantId));
   const [filter, setFilter] = useState<string>("all");
   const [nowExpanded, setNowExpanded] = useState(false);
   // A past year shows what stood in the beds then, from history (cleared plantings).
@@ -80,17 +102,18 @@ export function SeasonTimeline() {
 
   /** History of earlier years: every cleared crop (skipped plans excluded) with its days in the bed. */
   const history = useMemo(() => {
-    const rows: Array<{ gardenName: string; bed: Bed; planting: Planting; inBed: Range; harvest: Range | null; dated: boolean }> = [];
+    const rows: Array<{ gardenName: string; bed: Bed; planting: Planting; inBed: Range; harvest: Range | null; dated: boolean; intercrop: boolean }> = [];
     for (const g of gardens) {
       // The garden's creation day dates undated history.
       const ctx: OccupancyCtx = { lastFrostDate, locationLat, plantMap, today, gardenCreatedAt: g.createdAt };
       for (const bed of g.beds) {
-        for (const p of bed.plantings ?? []) {
+        // Both layers (design intercropping §4).
+        for (const { planting: p, layer } of layeredPlantings(bed)) {
           if (p.status !== "cleared" || isSkippedPlan(p)) continue;
           const occ = occupancy(p, bed, ctx);
           if (!occ.start || !occ.end || occ.start.getFullYear() >= year) continue;
           const harvest = occ.harvest && occ.harvest.start < occ.end ? { start: occ.harvest.start, end: occ.end } : null;
-          rows.push({ gardenName: g.name, bed, planting: p, inBed: { start: occ.start, end: occ.end }, harvest, dated: !!(p.plantedDate ?? p.plannedDate) });
+          rows.push({ gardenName: g.name, bed, planting: p, inBed: { start: occ.start, end: occ.end }, harvest, dated: !!(p.plantedDate ?? p.plannedDate), intercrop: layer === "intercrop" });
         }
       }
     }
@@ -115,12 +138,13 @@ export function SeasonTimeline() {
     const beds: Array<{ id: string; name: string; envType: EnvironmentType; plantCount: number }> = [];
     for (const g of gardens) {
       for (const b of g.beds) {
-        if (b.cells.length === 0) continue;
+        const crops = currentCrops(b);
+        if (crops.size === 0) continue;
         beds.push({
           id: b.id,
           name: gardens.length > 1 ? `${g.name} · ${b.name}` : b.name,
           envType: b.environmentType ?? "outdoor_bed",
-          plantCount: new Set(b.cells.map((c) => c.plantId)).size,
+          plantCount: crops.size,
         });
       }
     }
@@ -133,7 +157,7 @@ export function SeasonTimeline() {
       for (const bed of g.beds) {
         if (filter !== "all" && bed.id !== filter) continue;
         const protection = getFrostProtectionWeeks(bed);
-        for (const plantId of new Set(bed.cells.map((c) => c.plantId))) {
+        for (const [plantId, intercropOnly] of currentCrops(bed)) {
           const plant = plantMap.get(plantId);
           if (!plant) continue;
           const phases: PlantTimeline["phases"] = {};
@@ -142,7 +166,10 @@ export function SeasonTimeline() {
           // planting dates (as the bed list and the harvest log do), not the
           // frost-date estimate; autumn "possible" windows then drop out.
           const year = frostDate.getFullYear();
-          const plantedDates = bed.cells.filter((c) => c.plantId === plantId && c.plantedDate?.startsWith(String(year))).map((c) => c.plantedDate!);
+          const plantedDates = [
+            ...bed.cells.filter((c) => c.plantId === plantId && c.plantedDate?.startsWith(String(year))).map((c) => c.plantedDate!),
+            ...growingIntercrops(bed).filter((p) => p.plantId === plantId && p.plantedDate?.startsWith(String(year))).map((p) => p.plantedDate!),
+          ];
           let autumn = autumnPhaseWindows(plantId, year, protection, bed.environmentType, plant).map((w) => ({ phase: w.phase, range: { start: w.start, end: w.end } }));
           const times = plantedDates.flatMap((d) => toDate(d)?.getTime() ?? []);
           let done: Phase | undefined;
@@ -160,7 +187,7 @@ export function SeasonTimeline() {
             if (planted) phases.harvest = planted;
             autumn = [];
           }
-          result.push({ plantId, bedId: bed.id, bedName: gardens.length > 1 ? `${g.name} · ${bed.name}` : bed.name, envType: bed.environmentType ?? "outdoor_bed", phases, autumn, done });
+          result.push({ plantId, bedId: bed.id, bedName: gardens.length > 1 ? `${g.name} · ${bed.name}` : bed.name, envType: bed.environmentType ?? "outdoor_bed", phases, autumn, done, ...(intercropOnly ? { intercrop: true } : {}) });
         }
       }
     }
@@ -183,10 +210,11 @@ export function SeasonTimeline() {
       if (!tl) {
         tl = {
           plantId: r.planting.plantId, bedId: r.bed.id, bedName: gardens.length > 1 ? `${r.gardenName} · ${r.bed.name}` : r.bed.name,
-          envType: r.bed.environmentType ?? "outdoor_bed", phases: {}, autumn: [],
+          envType: r.bed.environmentType ?? "outdoor_bed", phases: {}, autumn: [], intercrop: r.intercrop,
         };
         byKey.set(key, tl);
       }
+      if (!r.intercrop) tl.intercrop = false;
       const bars: HistorySegment["bars"] = [];
       if (r.dated) {
         const phase: Phase = plant.transplantWeeks === null && plant.sowOutdoorsWeeks !== null ? "sowOutdoors" : "transplant";
@@ -314,7 +342,7 @@ export function SeasonTimeline() {
       <ListRow
         key={`${tl.bedId}-${tl.plantId}-${phase}`}
         leading={plant ? <PlantIconDisplay plantId={tl.plantId} emoji={plant.icon} size={28} /> : undefined}
-        title={getPlantName(tl.plantId)}
+        title={cropName(tl)}
         badges={showPhase ? <PhaseBadge phase={phase} /> : undefined}
         meta={[
           tl.bedName,
@@ -341,7 +369,7 @@ export function SeasonTimeline() {
                 <ListRow
                   key={`${tl.bedId}-${tl.plantId}`}
                   leading={plant ? <PlantIconDisplay plantId={tl.plantId} emoji={plant.icon} size={28} /> : undefined}
-                  title={getPlantName(tl.plantId)}
+                  title={cropName(tl)}
                   meta={[tl.bedName, ...(tl.history ?? []).map((seg) => t("calendar.inBedRange", { range: formatDateRange(seg.inBed.start, seg.inBed.end, { now: today }) }))]}
                   onClick={() => navigate(`/plants?plant=${encodeURIComponent(tl.plantId)}`)}
                 />
@@ -422,7 +450,7 @@ export function SeasonTimeline() {
                 <TimelineRow
                   key={`${tl.bedId}-${tl.plantId}`}
                   tl={tl}
-                  name={getPlantName(tl.plantId)}
+                  name={cropName(tl)}
                   icon={plantMap.get(tl.plantId)?.icon ?? ""}
                   showBed={filter === "all" && plantedBeds.length > 1}
                   pct={pct}

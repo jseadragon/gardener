@@ -19,7 +19,7 @@ import { BedCropList } from "./BedCropList";
 import { GuildPicker } from "./GuildPicker";
 import { usePointerFine } from "./usePointerFine";
 import { FreeBedCanvas } from "./FreeBedCanvas";
-import { bedCellCm, bedCellCount, bedLayout, GRID_LIMITS, plantsOnRows } from "@/lib/plantCounts";
+import { bedCellCm, bedCellCount, bedLayout, GRID_LIMITS, plantsInBed } from "@/lib/plantCounts";
 import { freeBudgetUse, stationRect } from "@/lib/freeBeds";
 import { cellSizeLabel } from "@/lib/format";
 
@@ -183,7 +183,8 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const cellCm = bedCellCm(bed, gridCellSizeCm);
   const squares = bedLayout(bed) === "squares";
   const size = formatDimensions(bed.width * cellCm, bed.height * cellCm);
-  const plants = plantsOnRows(bed, plantMap, gridCellSizeCm);
+  // Both layers (design intercropping §4).
+  const plants = plantsInBed(bed, plantMap, gridCellSizeCm);
   // A bed above largeBedCells renders through BedGrid only after the user agreed (design plant-counts §9).
   const cellCount = bedCellCount(bed);
   const [largeBedShown, setLargeBedShown] = useState<string | null>(null);
