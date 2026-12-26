@@ -46,8 +46,9 @@ interface Props {
  *
  * Intercrop mode (design intercropping §8.1): the day a new intercrop on the
  * main planting went in (up to today) or is planned for (from today), on the
- * whole main planting or only the inspected cell; a growing intercrop on a cell
- * that already holds three is refused with the reason, a plan is not capped.
+ * whole main planting or only the inspected cell (free beds: always the whole
+ * planting, §8.2); a growing intercrop on a cell that already holds three is
+ * refused with the reason, a plan is not capped.
  */
 export function PlantingDateDialog({ mode, planting, bed, cellKey, todayIso, onConfirm, onClose, intercropPlantId, planFrom }: Props) {
   const { t } = useTranslation();
@@ -56,7 +57,9 @@ export function PlantingDateDialog({ mode, planting, bed, cellKey, todayIso, onC
   const [planned, setPlanned] = useState(intercrop && planFrom !== undefined);
   const [date, setDate] = useState(intercrop && planFrom !== undefined && planFrom > todayIso ? planFrom : todayIso);
   const [onlyCell, setOnlyCell] = useState(false);
-  const block = planting.cells.length > 1 && planting.cells.includes(cellKey);
+  // Free beds act on whole plantings: an intercrop goes over the main planting's rectangle, never on one 10 cm cell
+  // (design intercropping §8.2).
+  const block = planting.cells.length > 1 && planting.cells.includes(cellKey) && !(intercrop && bedLayout(bed) === "free");
   const keys = block && onlyCell ? [cellKey] : undefined;
   // A crop cannot leave the bed before it went in; a plan cannot lie in the past.
   const minDate = mode === "clear" ? (planting.plantedDate ?? planting.plannedDate) : intercrop && planned ? todayIso : undefined;

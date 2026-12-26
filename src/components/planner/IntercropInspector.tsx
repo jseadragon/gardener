@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Archive, ArrowLeft, Eraser, Layers, Sprout, Trash2, X } from "lucide-react";
 import type { Bed, Planting } from "@/types/garden";
@@ -19,6 +19,7 @@ import { varietyPlaceholder } from "@/data/varietyExamples";
 import { PLANTING_STATUS } from "./plantingStatus";
 import { PlantCountField } from "./PlantCountField";
 import { PlantingDateDialog, type PlantingDateMode } from "./PlantingDateDialog";
+import { usePlantingSize } from "./usePlantingSize";
 
 /** Focus goes to `el` when the element that had it went away with the previous inspector content (focus on body). */
 function useFocusWhenOrphaned(ref: React.RefObject<HTMLElement | null>, active = true) {
@@ -145,6 +146,11 @@ interface InspectorProps {
   hideHeader?: boolean;
   /** Mobile peek: status, back and the actions only. */
   compact?: boolean;
+  /**
+   * Free beds (design intercropping §8.2): position, size and plants of the intercrop (FreePlantingEditor),
+   * edited like any planting there; "Remove from this cell" is not offered (a cell is a few centimetres).
+   */
+  freeEditor?: ReactNode;
 }
 
 /**
@@ -156,7 +162,7 @@ interface InspectorProps {
  */
 export function IntercropInspector({
   gardenId, bed, planting, plant, cellX, cellY, status, todayIso, readOnly, onBack, onClose, onPromote, onClear, onRemoveFromCell, onDelete, onUpdate,
-  onSplitSquare, hideHeader = false, compact = false,
+  onSplitSquare, hideHeader = false, compact = false, freeEditor,
 }: InspectorProps) {
   const { t } = useTranslation();
   const getPlantName = usePlantName();
@@ -165,8 +171,11 @@ export function IntercropInspector({
   const backRef = useRef<HTMLButtonElement>(null);
   useFocusWhenOrphaned(backRef);
   const name = getPlantName(planting.plantId);
+  const plantingSize = usePlantingSize();
   const squares = bedLayout(bed) === "squares";
-  const position = t(squares ? "planner.squarePosition" : "planner.cellPosition", { row: cellY + 1, col: cellX + 1 });
+  const free = bedLayout(bed) === "free";
+  // A free bed's planting is told by its size, a grid bed's by its cell.
+  const position = free ? plantingSize(planting, bed) : t(squares ? "planner.squarePosition" : "planner.cellPosition", { row: cellY + 1, col: cellX + 1 });
   const { tone, icon } = PLANTING_STATUS[status];
   const date = dateText(planting, status);
   const live = !readOnly && (planting.status === "growing" || planting.status === "planned");
@@ -219,7 +228,7 @@ export function IntercropInspector({
               {t("planner.life.clearMore")}
             </Button>
           )}
-          {planting.cells.length > 1 && (
+          {planting.cells.length > 1 && !free && (
             <Button variant="secondary" size="sm" onClick={() => onRemoveFromCell(planting)}>
               <Eraser size={16} className="shrink-0" aria-hidden="true" />
               {t(squares ? "planner.intercrop.removeFromSquare" : "planner.intercrop.removeFromCell")}
@@ -234,6 +243,7 @@ export function IntercropInspector({
           {squares && plant && (
             <PlantCountField gardenId={gardenId} bed={bed} planting={planting} plant={plant} cellX={cellX} cellY={cellY} onSplitSquare={() => onSplitSquare(planting)} />
           )}
+          {freeEditor}
           <Input
             label={t("planner.variety")}
             value={planting.variety ?? ""}

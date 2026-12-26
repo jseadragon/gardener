@@ -7,13 +7,14 @@
  * the (immutable) arrays they read, so a new write recomputes and an unchanged
  * bed costs nothing.
  */
-import type { Bed, CellKey, CellPlanting, Garden, GrownAs } from "@/types/garden";
+import type { Bed, CellKey, CellPlanting, Garden, GrownAs, Planting } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import type { UnitSystem } from "@/lib/units";
 import {
   bedCellCm, bedCellCount, bedLayout, defaultFreePlants, freeBedBytes, freeBedRefusal, GRID_LIMITS, plantsInPlanting, SQUARE_FOOT_CM, type FreeBedRefusal,
 } from "@/lib/plantCounts";
 import { DIRECT_CM } from "@/lib/placementValidation";
+import { intercropSet } from "@/lib/layers";
 
 /** A free bed's grid in cm: 10 cm to 30.48 cm (design §7.1; 12 in in imperial, 30 cm and a little in metric). */
 export const FREE_GRID = { min: 10, max: SQUARE_FOOT_CM } as const;
@@ -185,6 +186,8 @@ export interface FreePlanting {
   rects: Rect[];
   /** The first key in the projection's order: the planting's anchor for selection. */
   anchor: { x: number; y: number };
+  /** "intercrop" for a planting of the intercrop layer (freeIntercrops); absent = the main layer. */
+  layer?: "intercrop";
 }
 
 const groupCache = new WeakMap<readonly CellPlanting[], FreePlanting[]>();
@@ -214,6 +217,43 @@ export function freePlantings(rows: readonly CellPlanting[]): FreePlanting[] {
   return out;
 }
 
+const icGroupCache = new WeakMap<Bed, FreePlanting[]>();
+const icShownCache = new WeakMap<Bed, WeakMap<readonly Planting[], FreePlanting[]>>();
+
+/**
+ * A free bed's intercrops as drawn (design intercropping §8.2): one FreePlanting
+ * per intercrop, built from the planting itself — its usable keys (inside the
+ * bed, not on a path) merged into rectangles, its crop and variety, anchored at
+ * its first usable key — flagged `layer: "intercrop"`. Without `shown`, the
+ * growing intercrops that every other reader counts (lib/layers.ts
+ * intercropSet); with it, exactly those plantings (a month view's intercrops,
+ * or a selected plan). Memoised per bed (and per `shown` array).
+ */
+export function freeIntercrops(bed: Bed, shown?: readonly Planting[]): FreePlanting[] {
+  let perShown = shown ? icShownCache.get(bed) : undefined;
+  if (shown && !perShown) icShownCache.set(bed, (perShown = new WeakMap()));
+  const hit = shown ? perShown!.get(shown) : icGroupCache.get(bed);
+  if (hit) return hit;
+  const list = shown ?? [...intercropSet(bed)].filter((p) => p.status === "growing");
+  const paths = new Set(bed.paths ?? []);
+  const out: FreePlanting[] = [];
+  for (const p of list) {
+    const keys = p.cells.filter((k) => {
+      if (paths.has(k)) return false;
+      const [x, y] = parseXY(k);
+      return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < bed.width && y < bed.height;
+    });
+    if (keys.length === 0) continue;
+    const [x, y] = parseXY(keys[0]);
+    const g: FreePlanting = { id: `ic:${p.id}`, plantingId: p.id, plantId: p.plantId, keys, rects: mergeRects(keys), anchor: { x, y }, layer: "intercrop" };
+    if (p.variety !== undefined) g.variety = p.variety;
+    out.push(g);
+  }
+  if (shown) perShown!.set(shown, out);
+  else icGroupCache.set(bed, out);
+  return out;
+}
+
 /**
  * Plants of a drawn planting (canvas, list "In this bed"): plantsInPlanting of
  * its planting when the rows show all of its keys, else the free layout's
@@ -221,11 +261,13 @@ export function freePlantings(rows: readonly CellPlanting[]): FreePlanting[] {
  */
 export function freePlantingPlants(
   g: FreePlanting,
-  bed: Pick<Bed, "plantings" | "layout" | "cellSizeCm">,
+  bed: Pick<Bed, "plantings" | "layout" | "cellSizeCm" | "intercrops">,
   plantMap: ReadonlyMap<string, Plant>,
   gridCellSizeCm: number,
 ): number {
-  const p = g.plantingId !== undefined ? bed.plantings.find((x) => x.id === g.plantingId) : undefined;
+  // An intercrop is looked up in its own layer (its keys drawn are its usable keys, so the counts agree).
+  const layer = g.layer === "intercrop" ? (Array.isArray(bed.intercrops) ? bed.intercrops : []) : bed.plantings;
+  const p = g.plantingId !== undefined ? layer.find((x) => x.id === g.plantingId) : undefined;
   const plant = plantMap.get(g.plantId);
   if (p && p.plantId === g.plantId && p.cells.length === g.keys.length) return plantsInPlanting(p, plant, bed, gridCellSizeCm);
   return defaultFreePlants(g.keys.length, plant, bedCellCm(bed, gridCellSizeCm));
@@ -285,7 +327,7 @@ export function freeBudgetUse(bed: Pick<Bed, "cells" | "layout" | "cellSizeCm" |
 export type FreeEdge = "left" | "right" | "top" | "bottom";
 
 /** Why an edit of a free-bed planting did not happen. */
-export type FreeEditRefusal = "taken" | "bounds" | "cap" | "budget" | "tooLarge" | "invalid";
+export type FreeEditRefusal = "taken" | "bounds" | "cap" | "budget" | "tooLarge" | "invalid" | "intercropFull";
 
 function parseXY(k: CellKey): [number, number] {
   const i = k.indexOf("-");
@@ -495,15 +537,31 @@ export interface FreeConflict {
   gapCm: number;
 }
 
+/** Whether two plantings share a key (only possible when one of them is an intercrop). */
+function shareKey(a: FreePlanting, b: FreePlanting): boolean {
+  const [small, large] = a.keys.length <= b.keys.length ? [a.keys, b.keys] : [b.keys, a.keys];
+  const set = new Set(large);
+  return small.some((k) => set.has(k));
+}
+
 /**
  * The neighbour analysis of a free bed, per planting (design §5, stage 3): what
  * analyzeNeighbours does per cell for direct neighbours, with the direct radius of
  * square and free beds (DIRECT_CM, 30 cm) measured edge to edge between the
  * plantings' rectangles. Antagonists that close are a conflict, companions a good
  * pair. O(P²) over the plantings shown, never per cell.
+ *
+ * `intercrops` (freeIntercrops, design intercropping §7) are sources too; a pair
+ * in which one is an intercrop and that shares keys is skipped (the issues
+ * intercropSameCrop and intercropAntagonist speak for those).
  */
-export function freeNeighbours(rows: readonly CellPlanting[], plantMap: ReadonlyMap<string, Plant>, cellCm: number): { conflicts: FreeConflict[]; companionPairs: number } {
-  const groups = freePlantings(rows);
+export function freeNeighbours(
+  rows: readonly CellPlanting[],
+  plantMap: ReadonlyMap<string, Plant>,
+  cellCm: number,
+  intercrops: readonly FreePlanting[] = [],
+): { conflicts: FreeConflict[]; companionPairs: number } {
+  const groups = intercrops.length === 0 ? freePlantings(rows) : [...freePlantings(rows), ...intercrops];
   const conflicts: FreeConflict[] = [];
   let companionPairs = 0;
   for (let i = 0; i < groups.length; i++) {
@@ -517,12 +575,14 @@ export function freeNeighbours(rows: readonly CellPlanting[], plantMap: Readonly
       const bad = pa.antagonists.includes(pb.id) || pb.antagonists.includes(pa.id);
       const good = !bad && pa.id !== pb.id && (pa.companions.includes(pb.id) || pb.companions.includes(pa.id));
       if (!bad && !good) continue;
+      if ((a.layer === "intercrop" || b.layer === "intercrop") && shareKey(a, b)) continue;
       const gapCm = plantingGapCm(a.rects, b.rects, cellCm);
       if (gapCm > DIRECT_CM + 1e-6) continue;
       if (bad) {
         conflicts.push({
-          a: { id: a.id, plantId: a.plantId, x: a.anchor.x, y: a.anchor.y },
-          b: { id: b.id, plantId: b.plantId, x: b.anchor.x, y: b.anchor.y },
+          // The planting's id (a main group's id is its planting id; an intercrop's group id is prefixed).
+          a: { id: a.plantingId ?? a.id, plantId: a.plantId, x: a.anchor.x, y: a.anchor.y },
+          b: { id: b.plantingId ?? b.id, plantId: b.plantId, x: b.anchor.x, y: b.anchor.y },
           gapCm,
         });
       } else {

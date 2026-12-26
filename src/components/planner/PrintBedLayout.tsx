@@ -4,9 +4,10 @@ import { Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { useFormat } from "@/hooks/useFormat";
-import type { Garden } from "@/types/garden";
+import type { Bed, Garden, Planting } from "@/types/garden";
 import { bedCellCm, bedLayout } from "@/lib/plantCounts";
 import { cropLabel } from "@/hooks/usePlantName";
+import { freeIntercrops } from "@/lib/freeBeds";
 import { FreeBedPicture } from "./FreeBedPicture";
 import type { Plant } from "@/types/plant";
 import { useToday } from "@/hooks/useToday";
@@ -23,9 +24,11 @@ interface PrintBedLayoutProps {
   plants: Plant[];
   gridCellSizeCm: number;
   getPlantName: (id: string) => string;
+  /** Free beds: the intercrops standing in the viewed month (absent: the growing ones), drawn as outlines. */
+  intercropsOf?: (bed: Bed) => readonly Planting[] | undefined;
 }
 
-export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, getPlantName }: PrintBedLayoutProps) {
+export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, getPlantName, intercropsOf }: PrintBedLayoutProps) {
   const now = useToday();
   const { t } = useTranslation();
   const { formatDate, formatDimensions } = useFormat();
@@ -97,6 +100,10 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
             // Collect unique plants in this bed
             const bedPlantIds = new Set<string>();
             for (const cell of bed.cells) bedPlantIds.add(cell.plantId);
+            const free = bedLayout(bed) === "free";
+            const shownIntercrops = free ? intercropsOf?.(bed) : undefined;
+            // Free beds draw their intercrops (design intercropping §8.2): their crops get a legend line of their own.
+            const icPlantIds = new Set(free ? freeIntercrops(bed, shownIntercrops).map((g) => g.plantId) : []);
 
             // Build cell lookup
             const cellMap = new Map<string, string>();
@@ -114,9 +121,10 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                 </h2>
 
                 {/* Free beds to scale, one shape per planting; the others as their grid */}
-                {bedLayout(bed) === "free" ? (
+                {free ? (
                   <FreeBedPicture
                     bed={bed}
+                    intercrops={shownIntercrops}
                     cellCm={cellCm}
                     scale={Math.min(PRINT_WIDTH / widthCm, PRINT_HEIGHT / heightCm, PRINT_SCALE)}
                     plantMap={plantMap}
@@ -162,7 +170,7 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                 )}
 
                 {/* Legend */}
-                {bedPlantIds.size > 0 && (
+                {(bedPlantIds.size > 0 || icPlantIds.size > 0) && (
                   <div className="mt-2">
                     <p className="mb-1 text-xs font-semibold text-gray-600 print:text-black">
                       {t("planner.legend")}:
@@ -182,6 +190,21 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                         );
                       })}
                     </div>
+                    {icPlantIds.size > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-3" data-print-intercrops>
+                        <span className="text-xs font-semibold text-gray-600 print:text-black">{t("planner.intercrop.cropListTitle")}:</span>
+                        {Array.from(icPlantIds).map((pid) => {
+                          const p = plantMap.get(pid);
+                          if (!p) return null;
+                          return (
+                            <span key={pid} className="inline-flex items-center gap-1 text-xs text-gray-700 print:text-black">
+                              <PlantIconDisplay plantId={pid} emoji={p.icon} size={16} />
+                              {getPlantName(pid)}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

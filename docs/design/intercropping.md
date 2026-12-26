@@ -199,6 +199,13 @@ Nine pumpkins on 0.81 m² is the default "one plant per cell" of classic beds; t
   - The live region names the layer ("Beans, intercrop, 120 × 60 cm, 12 plants").
   - "Add intercrop" places over the main planting's rectangle; "Plants" and "Plants per station" work unchanged.
   - The per-planting neighbour analysis takes intercrops as described in §7.
+- **As built (PR 4d):** the 3b editor is on `main` now (`FreeBedCanvas.tsx`, `gardenSlice.ts` `setPlantingKeys`/`splitPlantingIntoRects`, `freeBeds.ts` `splitIntoRects`); `FreeBedPicture` (overview card, print, Heute) draws the outlines too, and print lists intercrop crops on a legend line of their own. Details that the points above leave open:
+  - What is drawn: Now, the growing intercrops (`freeIntercrops`), plus a selected plan (faded); a month view, every intercrop of that month (the same set as `intercropMarks`). A print of a month draws that month's intercrops.
+  - While a main planting is selected for editing, the outlines of the intercrops on it take no press, so its edge handles stay usable where the outlines lie on its edges (they do after "Add intercrop"); its handles are drawn in a last layer above every intercrop, and an intercrop icon there takes only its own box, not the 44 px around it; the icons and "Intercrops here" still select them. Arrow keys between plantings with the same centre (an intercrop over its whole main planting) follow the list order: right and down to the next, left and up to the previous.
+  - A selected intercrop drags by its whole area; a tap inside it without a drag goes to the ground below (the main planting there, or that cell), as any tap inside an unselected intercrop does. Escape goes back to the main crop first.
+  - "Intercrops here" in a free bed lists the intercrops on any key of the inspected main planting, not only on the tapped 10 cm key; "Add intercrop" always covers the whole planting (no "Only this cell"), its toast names the size; "Remove from this cell" is not offered. The intercrop inspector shows the planting's size and the free-bed fields (position, size, plants, plants per station, rotate, split).
+  - A move onto keys that already hold three other growing intercrops is refused with its own message (`intercropFull`).
+  - Sharing: `ir` rectangles `[x, y, w, h, plantId, plants?]`, read at most `min(500, 3 × cells, linkBedCells)`; a rectangle that would put a fourth intercrop or the same crop twice on a key is dropped whole.
 
 ### 8.3 Keyboard and screen readers
 

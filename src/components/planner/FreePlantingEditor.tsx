@@ -25,6 +25,8 @@ interface Props {
   plant: Plant;
   onKeys: (keys: CellKey[]) => FreeEditResult;
   onSplit: () => void;
+  /** An intercrop (design intercropping §8.2): it shares ground on purpose, so only paths are in its way. */
+  intercrop?: boolean;
 }
 
 /** Plants per station at most (design §7.3). */
@@ -95,7 +97,7 @@ function Stepper({ label, value, max, onChange, hint, lessLabel, moreLabel }: {
  * is pressed, snapped to the bed's grid; a value that does not fit keeps the
  * planting where it is and says why.
  */
-export function FreePlantingEditor({ gardenId, bed, shownBed, planting, plant, onKeys, onSplit }: Props) {
+export function FreePlantingEditor({ gardenId, bed, shownBed, planting, plant, onKeys, onSplit, intercrop = false }: Props) {
   const { t } = useTranslation();
   const { formatLength, formatNumber } = useFormat();
   const { updatePlanting, gridCellSizeCm } = useStore(useShallow((s) => ({ updatePlanting: s.updatePlanting, gridCellSizeCm: s.gridCellSizeCm })));
@@ -118,7 +120,7 @@ export function FreePlantingEditor({ gardenId, bed, shownBed, planting, plant, o
 
   const refusalText = (r: FreeEditRefusal) => t(`planner.free.refused.${r}`, { cells: formatNumber(FREE_PLANTING_KEYS) });
   const taken = () => {
-    const set = takenKeys(shownBed, shownBed.cells);
+    const set = intercrop ? new Set<CellKey>(shownBed.paths ?? []) : takenKeys(shownBed, shownBed.cells);
     for (const k of planting.cells) set.delete(k);
     return set;
   };

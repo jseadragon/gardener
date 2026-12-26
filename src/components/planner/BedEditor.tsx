@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ArrowLeft, CalendarDays, Copy, Eraser, Footprints, Pencil, Plus, Trash2, Wand2, ZoomIn, ZoomOut, Check, MousePointerClick, ShieldCheck, TriangleAlert, MapPin } from "lucide-react";
-import type { Bed, CellKey } from "@/types/garden";
+import type { Bed, CellKey, Planting } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import type { CellConflict, ConflictPair } from "@/lib/placementValidation";
@@ -77,8 +77,13 @@ interface Props {
   sensors?: ReactNode;
   /** Free beds: "Place at a free spot" for the crop being placed (keyboard and small screens). */
   onPlaceFree?: () => void;
-  /** Classic and square beds: intercrops per key as the viewed time shows them (design intercropping §8.1). */
+  /**
+   * Intercrops per key as the viewed time shows them (design intercropping §8.1): the grid's chips in classic and
+   * square beds, the crop list's rows in every bed.
+   */
   intercrops?: Map<string, IntercropMark[]>;
+  /** Free beds: the intercrops the canvas draws as outlines (design intercropping §8.2). */
+  freeIntercrops?: readonly Planting[];
   /** Keys of the selected intercrop. */
   intercropKeys?: ReadonlySet<string>;
   /** The selected intercrop (its row in the crop list shows as selected). */
@@ -158,7 +163,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
     gardenId, bed, plantMap, gridCellSizeCm, mode, placingPlant, hints, conflicts, conflictMap, companionPairs,
     selectedKey, zoom, feedback, onZoom, onActivate, onBack, onStopMode, onSelectCell, onEdit, onAutoFill, onPathMode, onClear, onDuplicate, onDelete, onShowOnMap, placedOnMap,
     planMonth = null, readOnly = false, timeInfo, feedbackTone = "warning", feedbackId, timeBar, banner, timeline, sensors, onPlaceFree,
-    intercrops, intercropKeys, selectedIntercropId = null, onSelectIntercrop,
+    intercrops, freeIntercrops, intercropKeys, selectedIntercropId = null, onSelectIntercrop,
     onEditFree, onRemoveFree, onDeselect, freeConflicts,
   } = props;
   // Auto-fill and Clear bed act on today's crops: only offered in the Now view.
@@ -400,6 +405,9 @@ export const BedEditor = memo(function BedEditor(props: Props) {
             onDeselect={onDeselect}
             zoom={shownZoom}
             conflictPartners={freeConflicts}
+            intercrops={freeIntercrops}
+            selectedIntercropId={selectedIntercropId}
+            onSelectIntercrop={onSelectIntercrop}
           />
         ) : holdLargeBed ? (
           <div className="flex flex-col items-start gap-3 rounded-lg border border-gray-200 p-4 text-sm text-gray-700 dark:border-white/10 dark:text-gray-300">
@@ -496,8 +504,17 @@ export const BedEditor = memo(function BedEditor(props: Props) {
         </div>
       )}
       {/* Free beds: always, one row per planting — the reliable way to select a small planting (design §7.3). */}
-      {free && bed.cells.length > 0 && (
-        <BedCropList bed={bed} plantMap={plantMap} getPlantName={getPlantName} onSelectCell={onSelectCell} selectedKey={selectedKey} />
+      {free && (bed.cells.length > 0 || (freeIntercrops?.length ?? 0) > 0 || (intercrops?.size ?? 0) > 0) && (
+        <BedCropList
+          bed={bed}
+          plantMap={plantMap}
+          getPlantName={getPlantName}
+          onSelectCell={onSelectCell}
+          selectedKey={selectedKey}
+          intercrops={intercrops}
+          onSelectIntercrop={onSelectIntercrop}
+          selectedIntercropId={selectedIntercropId}
+        />
       )}
       {/* Side pane only: on phones the same crops are one tap away in the grid. */}
       {sideBySide && bed.cells.length > 0 && (
