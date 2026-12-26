@@ -199,31 +199,44 @@ describe("BedDialog: layout and square size", () => {
     render(wrap(<BedDialog open gridCellSizeCm={30} onClose={() => {}} onSave={onSave} {...props} />));
     return { onSave, dialog: within(screen.getByRole("dialog")) };
   };
+  const customize = (dialog: ReturnType<typeof within>) => dialog.getByText("Customize square size");
 
-  it("a new bed: Grid shows no size field; Squares starts at 30 cm in metric, presets 30 cm and 1 ft, '… squares' preview", async () => {
+  it("saves the metric default with the field collapsed and keeps a custom size after closing it", async () => {
     seed([]);
     const { dialog, onSave } = open();
     expect(dialog.getByRole("radio", { name: "Grid" })).toBeChecked();
     expect(dialog.queryByLabelText(/size \(cm\)/)).toBeNull();
     await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    const disclosure = customize(dialog);
+    expect(disclosure.closest("details")).not.toHaveAttribute("open");
+    expect(dialog.getByText(/4 × 8 squares \(30\scm each\)/)).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText("Name"), "SFG");
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ layout: "squares", cellSizeCm: 30 }));
+
+    await userEvent.click(disclosure);
     expect(dialog.getByLabelText("Square size (cm)")).toHaveValue("30");
-    expect(dialog.getByRole("radio", { name: /^30\scm$/ })).toBeChecked();
-    await userEvent.click(dialog.getByRole("radio", { name: /^1\sft \(30\.48\scm\)$/ }));
-    expect(dialog.getByLabelText("Square size (cm)")).toHaveValue("30.48");
-    expect(dialog.getByText(/4 × 8 squares \(30\.48\scm each\)/)).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText("Square size (cm)"), { target: { value: "40" } });
+    await userEvent.click(disclosure);
+    expect(disclosure.closest("details")).not.toHaveAttribute("open");
+    expect(dialog.getByText(/3 × 6 squares \(40\scm each\)/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ layout: "squares", cellSizeCm: 40 }));
+  });
+
+  it("saves the exact 12 in default in imperial and opens the field in inches", async () => {
+    seed([]);
+    useStore.setState({ unitSystem: "imperial" });
+    const { dialog, onSave } = open();
+    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    const disclosure = customize(dialog);
+    expect(disclosure.closest("details")).not.toHaveAttribute("open");
+    expect(dialog.getByText(/4 × 8 squares \(12\sin each\)/)).toBeInTheDocument();
     await userEvent.type(dialog.getByLabelText("Name"), "SFG");
     await userEvent.click(dialog.getByRole("button", { name: "Save" }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ layout: "squares", cellSizeCm: 30.48 }));
-    expect(onSave.mock.calls[0][1]).toBeUndefined();
-  });
-
-  it("imperial starts square beds at 1 ft and names the preset so", async () => {
-    seed([]);
-    useStore.setState({ unitSystem: "imperial" });
-    const { dialog } = open();
-    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(disclosure);
     expect(dialog.getByLabelText("Square size (in)")).toHaveValue("12");
-    expect(dialog.getByRole("radio", { name: /^1\sft$/ })).toBeChecked();
   });
 
   it("an out-of-range size keeps Save disabled and says the range", async () => {
@@ -231,9 +244,14 @@ describe("BedDialog: layout and square size", () => {
     const { dialog } = open();
     await userEvent.type(dialog.getByLabelText("Name"), "SFG");
     await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    const disclosure = customize(dialog);
+    await userEvent.click(disclosure);
     await userEvent.clear(dialog.getByLabelText("Square size (cm)"));
     await userEvent.type(dialog.getByLabelText("Square size (cm)"), "5");
-    expect(dialog.getByText(/^Between 10\scm and 1\sm$/)).toBeInTheDocument();
+    const details = disclosure.closest("details")!;
+    expect(within(details).getByText(/^Between 10\scm and 1\sm$/)).toBeInTheDocument();
+    await userEvent.click(disclosure);
+    expect(details.nextElementSibling).toHaveTextContent(/^Between 10\scm and 1\sm$/);
     expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
@@ -241,9 +259,10 @@ describe("BedDialog: layout and square size", () => {
     const bed = squareBed([growing("c", ["0-0"])]);
     seed([bed]);
     const { dialog, onSave } = open({ bed, placedOnMap: true });
+    await userEvent.click(customize(dialog));
     expect(dialog.getByText(/keeps its own cell size/)).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
-    await userEvent.click(dialog.getByRole("radio", { name: /^30\scm$/ }));
+    fireEvent.change(dialog.getByLabelText("Square size (cm)"), { target: { value: "30" } });
     expect(dialog.queryByRole("button", { name: "Save" })).toBeNull();
     expect(dialog.getByText(/Beds with crops or history keep their cell size/)).toBeInTheDocument();
     const place = dialog.getByRole("checkbox", { name: "Use the old bed’s place on the map" });
@@ -285,6 +304,7 @@ describe("BedDialog: layout and square size", () => {
     const first = open({ bed: classic });
     await userEvent.click(first.dialog.getByRole("radio", { name: "Squares" }));
     // The bed keeps its 30 cm: the size field shows it and Save stays.
+    await userEvent.click(customize(first.dialog));
     expect(first.dialog.getByLabelText("Square size (cm)")).toHaveValue("30");
     expect(first.dialog.getByRole("button", { name: "Save" })).toBeEnabled();
     cleanup();
@@ -292,7 +312,8 @@ describe("BedDialog: layout and square size", () => {
     const empty = squareBed([]);
     seed([empty]);
     const second = open({ bed: empty });
-    await userEvent.click(second.dialog.getByRole("radio", { name: /^30\scm$/ }));
+    await userEvent.click(customize(second.dialog));
+    fireEvent.change(second.dialog.getByLabelText("Square size (cm)"), { target: { value: "30" } });
     expect(second.dialog.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });

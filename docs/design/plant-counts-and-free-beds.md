@@ -405,10 +405,10 @@ The link points at the same deployment (`window.location.origin`, `sharing.ts` l
 ### 7.1 Bed dialog (stage 2 for squares, stage 3 for free)
 
 - A `SegmentedControl` "Layout" above the size fields: *Grid* · *Squares* · *Free* (labels in §8). *Grid* is the default and looks as today.
-- *Squares*: a "Square size" `UnitInput unit="cm"` with the presets 30 cm and 1 ft as a second `SegmentedControl` (the Settings pattern, `SettingsPage.tsx` l.254–262). Default: 1 ft in imperial, 30 cm in metric.
+- *Squares*: 12 in by default in imperial, or 30 cm in metric. Open **Customize square size** to edit the size in the current units. The control starts closed.
 - *Free*: "Grid" shows 10 cm (4 in in imperial, 10.16 cm) and allows 10–30 cm.
 - The grid line under the size fields (`planner.gridInfo`) uses the bed's size. Square beds say "4 × 8 squares".
-- A bed that went through `setBedGrid` keeps its own cell size, also when switched back to *Grid*: its dialog shows "Cell size" for every layout, and it no longer follows the Settings value (field hint `planner.layout.ownSize`).
+- A bed that went through `setBedGrid` keeps its own cell size, also when switched back to *Grid*, and it no longer follows the Settings value (field hint `planner.layout.ownSize`).
 - Saving calls `setBedGrid` (§3.6). The layout control is always enabled. On a bed with plantings the size fields stay editable, but a value that changes the effective cell size replaces *Save* with **Create a new bed with this grid**, with the hint `planner.layout.sizeLocked` ("Beds with crops or history keep their cell size. A new bed starts without history of its own; its rotation hints still count what grew in the old bed", Q9) and the switch "Use the old bed's place on the map". A classic bed at 12 in becoming a 1 ft square bed is a layout change and saves normally.
 - A free bed above 2,000 cells or its byte budget cannot be saved; the hint names the largest size at the chosen grid. The map's bed dialog shows the same messages, because both go through the same store checks.
 
