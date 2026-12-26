@@ -39,7 +39,7 @@ import { toISODate } from "@/lib/format";
 import { getGardenSowingAgenda, getPlantableNow } from "@/lib/advisor";
 import { usePointerFine } from "./usePointerFine";
 import { validatePlacement, analyzeNeighbours, getCellConflicts, getPlacementHints } from "@/lib/placementValidation";
-import { bedCellCm, plantsOnRows } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, plantsOnRows } from "@/lib/plantCounts";
 import { recommendBedPlanting, getRecommendedPlants, type PlantingStrategy, type PlantingDirection } from "@/lib/bedRecommendation";
 import { CropRotation } from "./CropRotation";
 import { BedTimeline } from "./BedTimeline";
@@ -54,7 +54,9 @@ import { useCellTimeInfo } from "./useCellTimeInfo";
 import { usePlanActions } from "./usePlanActions";
 import { PlanningTimeBar, PlanModeBanner } from "./PlanningTimeBar";
 import { formatAt, gardenSeasons, isPastMonth, monthRange, parseAt, seasonOpeningMonth, stepMonth } from "./planTime";
-import { AutoFillDialog, BedDialog, draftToBed, type BedDraft } from "./PlannerDialogs";
+import { AutoFillDialog, BedDialog } from "./PlannerDialogs";
+import type { BedDraft, BedReplacement } from "./bedDraft";
+import { useBedSave } from "./useBedSave";
 import { EndSeasonDialog } from "./EndSeasonDialog";
 import { SeasonsList } from "./SeasonsList";
 import { useTransientFeedback } from "./useTransientFeedback";
@@ -71,12 +73,12 @@ export function GardenPlanner() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
-    gardens, storedActiveGardenId, addGarden, setActiveGarden, addBed, updateBed, deleteBed, deleteGarden,
+    gardens, storedActiveGardenId, addGarden, setActiveGarden, updateBed, deleteBed, deleteGarden,
     setCell, updateCell, removeCell, togglePath, seasonArchives, gridCellSizeCm, lastFrostDate,
     duplicateGarden, duplicateBed, restoreBed, restoreGarden, setBedPlantings, clearBed, endSeason, replaceGarden, canCloneSite,
   } = useStore(useShallow((s) => ({
     gardens: s.gardens, storedActiveGardenId: s.activeGardenId, addGarden: s.addGarden, setActiveGarden: s.setActiveGarden,
-    addBed: s.addBed, updateBed: s.updateBed, deleteBed: s.deleteBed, deleteGarden: s.deleteGarden, setCell: s.setCell,
+    updateBed: s.updateBed, deleteBed: s.deleteBed, deleteGarden: s.deleteGarden, setCell: s.setCell,
     updateCell: s.updateCell, removeCell: s.removeCell, togglePath: s.togglePath,
     seasonArchives: s.seasonArchives, gridCellSizeCm: s.gridCellSizeCm, lastFrostDate: s.lastFrostDate,
     duplicateGarden: s.duplicateGarden, duplicateBed: s.duplicateBed, restoreBed: s.restoreBed, restoreGarden: s.restoreGarden,
@@ -550,31 +552,22 @@ export function GardenPlanner() {
       .filter((c) => !taken.has(`${c.cellX}-${c.cellY}`));
     const before = bed.plantings;
     updateBed(gid, bed.id, { cells: [...bed.cells, ...cells] });
-    toast(t("planner.autoFillDone", { count: cells.length }), "success", {
+    // Plants, not cells: a square holds its crop's default count (design plant-counts §5).
+    const stored = useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bed.id);
+    const placed = stored ? plantsOnRows(stored, plantMap, gridCellSizeCm) - plantsOnRows(bed, plantMap, gridCellSizeCm) : cells.length;
+    toast(t("planner.autoFillDone", { count: placed }), "success", {
       action: { label: t("common.undo"), onClick: guardUndo(() => setBedPlantings(gid, bed.id, before)) },
     });
   };
 
-  const handleSaveBed = (draft: BedDraft) => {
+  const saveBed = useBedSave(activeGardenId, { pushUndo, guardUndo });
+  const handleSaveBed = (draft: BedDraft, replace?: BedReplacement) => {
     if (!activeGardenId || !bedDialog.open) return;
     const editing = bedDialog.bedId ? findBed(bedDialog.bedId) : undefined;
-    // The bed's own cell size (square and free beds), else the global one.
-    const fields = draftToBed(draft, bedCellCm(editing, gridCellSizeCm));
-    if (editing) {
-      const inside = (x: number, y: number) => x < fields.width && y < fields.height;
-      // Crops and plans outside the new size are dropped by updateBed (fitToBed); history keeps them.
-      updateBed(activeGardenId, editing.id, {
-        ...fields,
-        paths: (editing.paths ?? []).filter((k) => { const [x, y] = k.split("-").map(Number); return inside(x, y); }),
-      });
-      toast(t("planner.bedSaved"), "success");
-    } else {
-      addBed(activeGardenId, { ...fields, x: 0, y: activeGarden?.beds.length ?? 0 });
-      const created = useStore.getState().gardens.find((g) => g.id === activeGardenId)?.beds.at(-1);
-      toast(t("planner.bedCreated", { name: fields.name }), "success");
-      if (created) openBedById(created.id);
-    }
+    const result = saveBed(draft, editing, replace);
     setBedDialog({ open: false });
+    // A created bed (also the new bed with another grid) opens straight in the editor.
+    if (result.kind === "created" || result.kind === "replaced") openBedById(result.bedId);
   };
 
   // --- Garden actions ------------------------------------------------------
@@ -967,7 +960,7 @@ export function GardenPlanner() {
                     </span>
                     <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
                       {inspecting && inspectedPos
-                        ? t("planner.cellPosition", { row: inspectedPos[1] + 1, col: inspectedPos[0] + 1 })
+                        ? t(bedLayout(openBed) === "squares" ? "planner.squarePosition" : "planner.cellPosition", { row: inspectedPos[1] + 1, col: inspectedPos[0] + 1 })
                         : placingPlant ? t("planner.sheetChangePlant") : t("planner.sheetPickHint")}
                     </span>
                   </span>
@@ -1076,7 +1069,8 @@ export function GardenPlanner() {
           key={bedDialog.open ? bedDialog.bedId ?? "new" : "closed"}
           open={bedDialog.open}
           bed={editingBed}
-          gridCellSizeCm={bedCellCm(editingBed, gridCellSizeCm)}
+          gridCellSizeCm={gridCellSizeCm}
+          placedOnMap={!!editingBed && placedOnMap.has(editingBed.id)}
           onClose={() => setBedDialog({ open: false })}
           onSave={handleSaveBed}
           onDelete={(bed) => void handleDeleteBed(bed.id)}

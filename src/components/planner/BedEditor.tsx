@@ -18,7 +18,8 @@ import { BedStats } from "./BedStats";
 import { BedCropList } from "./BedCropList";
 import { GuildPicker } from "./GuildPicker";
 import { usePointerFine } from "./usePointerFine";
-import { bedCellCm, bedCellCount, GRID_LIMITS, plantsOnRows } from "@/lib/plantCounts";
+import { bedCellCm, bedCellCount, bedLayout, GRID_LIMITS, plantsOnRows } from "@/lib/plantCounts";
+import { cellSizeLabel } from "@/lib/format";
 
 const SM_QUERY = "(min-width: 640px)";
 const subscribeSm = (cb: () => void) => {
@@ -159,7 +160,8 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const fine = usePointerFine();
   // From sm on the zoom buttons sit in the header; on phones they move into the bed menu.
   const wide = useSyncExternalStore(subscribeSm, () => window.matchMedia(SM_QUERY).matches, () => true);
-  const { formatNumber, formatPercent, formatDimensions } = useFormat();
+  const fmt = useFormat();
+  const { formatNumber, formatPercent, formatDimensions } = fmt;
   const getPlantName = usePlantName();
   const placingName = placingPlant ? t(planView ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : "";
   const placingHint = planView
@@ -169,6 +171,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const frostWeeks = getFrostProtectionWeeks(bed);
   const sideBySide = bed.height > bed.width;
   const cellCm = bedCellCm(bed, gridCellSizeCm);
+  const squares = bedLayout(bed) === "squares";
   const size = formatDimensions(bed.width * cellCm, bed.height * cellCm);
   const plants = plantsOnRows(bed, plantMap, gridCellSizeCm);
   // A bed above largeBedCells renders through BedGrid only after the user agreed (design plant-counts §9).
@@ -205,7 +208,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
           <h2 className="line-clamp-2 text-lg font-semibold break-words text-gray-900 dark:text-gray-100" title={bed.name}>{bed.name}</h2>
           {/* Wraps instead of truncating; each part stays whole ("1,2 × 2,4 m", "32 Pflanzen"). */}
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {[size, t(`planner.environmentTypes.${envType}`), plants > 0 ? t("season.plants", { count: plants }) : null]
+            {[size, t(`planner.environmentTypes.${envType}`), squares ? t("planner.squareMeta", { size: cellSizeLabel(fmt, cellCm) }) : null, plants > 0 ? t("season.plants", { count: plants }) : null]
               .filter((part): part is string => !!part)
               .map((part) => part.replace(/ /g, "\u00a0"))
               .join(" · ")}
@@ -344,6 +347,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
             zoom={zoom}
             onActivate={onActivate}
             timeInfo={timeInfo}
+            gridCellSizeCm={gridCellSizeCm}
           />
         )}
 

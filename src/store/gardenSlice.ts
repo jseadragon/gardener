@@ -98,6 +98,13 @@ export interface GardenSlice {
   setCell: (gardenId: string, bedId: string, cell: CellPlanting) => void;
   updateCell: (gardenId: string, bedId: string, cellX: number, cellY: number, updates: Partial<CellPlanting>) => void;
   removeCell: (gardenId: string, bedId: string, cellX: number, cellY: number) => void;
+  /**
+   * "This square only" (design plant-counts §7.2): the growing planting on the
+   * cell gives that key to a new planting with the same fields and plant density.
+   * Returns the id of the planting that now holds the key alone (the same id when
+   * it already did), or null when no growing planting holds it.
+   */
+  splitCell: (gardenId: string, bedId: string, cellX: number, cellY: number) => string | null;
   togglePath: (gardenId: string, bedId: string, cellX: number, cellY: number) => void;
   /**
    * Copies a garden (beds with growing and planned crops, and by default its
@@ -476,6 +483,27 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         else plantings.splice(index, 1, kept!, block);
         return withPlantings(b, plantings);
       }),
+
+    splitCell: (gardenId, bedId, cellX, cellY) => {
+      let id: string | null = null;
+      updateBedIn(gardenId, bedId, (b, _g, now) => {
+        const key = cellKey(cellX, cellY);
+        const index = b.plantings.findIndex((p) => p.status === "growing" && p.cells.includes(key));
+        if (index < 0) return b;
+        const owner = b.plantings[index];
+        if (owner.cells.length === 1) {
+          id = owner.id;
+          return b;
+        }
+        const { kept, split } = splitPlanting(owner, [key], newPlantingId(), now);
+        if (!kept || !split) return b;
+        id = split.id;
+        const plantings = [...b.plantings];
+        plantings.splice(index, 1, kept, split);
+        return withPlantings(b, plantings);
+      });
+      return id;
+    },
 
     removeCell: (gardenId, bedId, cellX, cellY) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {

@@ -1,6 +1,6 @@
 import type { Plant } from "@/types/plant";
-import type { Bed, EnvironmentType } from "@/types/garden";
-import { bedLayout } from "./plantCounts";
+import type { Bed, EnvironmentType, Planting } from "@/types/garden";
+import { bedCellCm, bedLayout, defaultPerSquare, plantsPerKey } from "./plantCounts";
 
 export type ValidationSeverity = "error" | "warning" | "info";
 
@@ -31,6 +31,27 @@ function neighbourRadii(bed: Pick<Bed, "layout" | "cellSizeCm">, cellCm: number)
   if (bedLayout(bed) === "grid" || !(cellCm > 0)) return { near: 3, direct: 1 };
   const cells = (cm: number) => Math.max(1, Math.floor(cm / cellCm + 1e-9));
   return { near: cells(NEAR_CM), direct: cells(DIRECT_CM) };
+}
+
+/** A square holds more than this many times the crop's default before the density note shows. */
+const DENSE_FACTOR = 2;
+
+/**
+ * The density note of a square bed (design plant-counts §5, stage 2): a planting
+ * whose squares hold more than twice the crop's default per square (the spacing
+ * rule, lib/plantCounts.ts defaultPerSquare). Advice only, never a refusal.
+ * `perSquare` is the unrounded plants per square; the caller formats it.
+ */
+export function densityIssue(
+  planting: Planting,
+  plant: Plant | undefined,
+  bed: Pick<Bed, "layout" | "cellSizeCm">,
+  gridCellSizeCm: number,
+): (PlacementIssue & { perSquare: number }) | null {
+  if (!plant || bedLayout(bed) !== "squares" || planting.status === "cleared") return null;
+  const perSquare = plantsPerKey(planting, plant, bed, gridCellSizeCm);
+  if (perSquare <= DENSE_FACTOR * defaultPerSquare(plant, bedCellCm(bed, gridCellSizeCm))) return null;
+  return { severity: "info", type: "spacing", messageKey: "validation.tooDense", messageParams: { plant: plant.id }, perSquare };
 }
 
 const ENV_SUN_MAP: Partial<Record<EnvironmentType, "full" | "partial" | "shade">> = {

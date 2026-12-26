@@ -12,6 +12,7 @@
  */
 import type { Bed, BedLayout, CellKey, CellPlanting, Garden, GrownAs, PlantCount, Planting } from "@/types/garden";
 import type { Plant } from "@/types/plant";
+import type { UnitSystem } from "@/lib/units";
 
 /** Limits of the grid model (§9); lib/plantings.ts LIMITS includes them. */
 /** The global cell size of a new metric installation (Settings), in cm. */
@@ -38,6 +39,8 @@ export const GRID_LIMITS = {
   countCells: 250_000,
   /** PlantCount.plants. */
   countPlants: 1_000_000,
+  /** Most plants per square the count field accepts (sowings such as radishes or carrots stay well below). */
+  perSquareMax: 100,
 } as const;
 
 /** Most crops on one square in the default pattern (4 × 4). */
@@ -78,6 +81,14 @@ export function sanitizeCellSize(v: unknown): number | undefined {
 /** Cells for a side of `metres` at `cellCm` (at least one), as the bed dialog computes them. */
 export function metresToCells(metres: number, cellCm: number): number {
   return Math.max(1, Math.round(metres / (cellCm / 100)));
+}
+
+/** One square foot's side: 30.48 cm (design plant-counts §7.1). */
+export const SQUARE_FOOT_CM = 30.48;
+
+/** The square size a new square bed starts with: 1 ft in imperial, 30 cm in metric (design plant-counts §7.1). */
+export function defaultSquareCm(unitSystem: UnitSystem): number {
+  return unitSystem === "imperial" ? SQUARE_FOOT_CM : 30;
 }
 
 /** The bed's own cell size, or the global one for classic beds. */
@@ -158,6 +169,22 @@ function plantsOnKeys(p: Pick<Planting, "status" | "grownAs" | "count" | "plantI
  */
 export function plantsInPlanting(p: Planting, plant: Plant | undefined, bed: CountBed, gridCellSizeCm: number): number {
   return plantsOnKeys(p, p.cells.length, plant, bed, gridCellSizeCm);
+}
+
+/**
+ * Plants per key of a planting, unrounded: the count's density when set, else
+ * the layout's default per key (1 in classic beds, `defaultPerSquare` per square,
+ * the default stations of the whole planting spread over its keys in free
+ * beds). What a square bed shows per square (badge, dots, inspector).
+ */
+export function plantsPerKey(p: Planting, plant: Plant | undefined, bed: CountBed, gridCellSizeCm: number): number {
+  const count = effectiveCount(p);
+  if (count) return count.plants / count.cells;
+  const layout = plantingLayout(p, bed);
+  if (layout === "grid") return 1;
+  const cm = bedCellCm(bed, gridCellSizeCm);
+  if (layout === "squares") return defaultPerSquare(plant, cm);
+  return p.cells.length > 0 ? defaultFreePlants(p.cells.length, plant, cm) / p.cells.length : 0;
 }
 
 /**
