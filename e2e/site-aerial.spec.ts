@@ -95,18 +95,19 @@ test.describe("aerial image, desktop", () => {
     await expect(page.locator('[data-site-object="so-bed-b2"]')).toBeVisible();
 
     // Roots is 4 cells × 30 cm = 120 cm wide: 60 image px at 2 cm per px, 5 % of the image's width.
-    // Poll: placing the bed may re-render or re-fit the view, so measure once both boxes have settled.
-    const ratios = async () => {
-      const img = await page.locator("[data-site-image] image").boundingBox();
-      const bed = await page.locator('[data-site-object="so-bed-b2"] rect').first().boundingBox();
-      if (!img || !bed) return { w: 0, h: 0 };
-      return { w: bed.width / img.width, h: bed.height / img.height };
-    };
-    await expect.poll(async () => (await ratios()).w, { timeout: 5000 }).toBeGreaterThan(0.048);
-    const r = await ratios();
-    expect(r.w).toBeLessThan(0.052);
-    expect(r.h).toBeGreaterThan((180 / 1600) * 0.96);
-    expect(r.h).toBeLessThan((180 / 1600) * 1.04);
+    // Measure both boxes in the same frame while the map adjusts to the selection.
+    await expect(async () => {
+      const ratios = await page.evaluate(() => {
+        const img = document.querySelector("[data-site-image] image")?.getBoundingClientRect();
+        const bed = document.querySelector('[data-site-object="so-bed-b2"] rect')?.getBoundingClientRect();
+        if (!img?.width || !img.height || !bed) return { w: 0, h: 0 };
+        return { w: bed.width / img.width, h: bed.height / img.height };
+      });
+      expect(ratios.w).toBeGreaterThan(0.048);
+      expect(ratios.w).toBeLessThan(0.052);
+      expect(ratios.h).toBeGreaterThan((180 / 1600) * 0.96);
+      expect(ratios.h).toBeLessThan((180 / 1600) * 1.04);
+    }).toPass({ timeout: 5000 });
   });
 
   test("the image survives a reload and its blob is not in localStorage", async ({ page }) => {
