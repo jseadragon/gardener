@@ -69,7 +69,6 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
   const [step, setStep] = useState<"edit" | "replace">("edit");
   const [usePlace, setUsePlace] = useState(placedOnMap);
   const [oldName, setOldName] = useState("");
-  const [sizeOpen, setSizeOpen] = useState(false);
   const patch = (p: Partial<BedDraft>) => setDraft((d) => ({ ...d, ...p }));
   // The draft holds what was typed, in metres (NaN while unreadable); only usable sizes count.
   const widthM = usableMetres(draft.widthM);
@@ -210,7 +209,7 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
         </div>
         {squares ? (
           <div>
-            <details className="group peer rounded-lg border border-gray-200 dark:border-white/10" onToggle={(e) => setSizeOpen(e.currentTarget.open)}>
+            <details className="group peer rounded-lg border border-gray-200 dark:border-white/10">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium text-gray-800 dark:text-gray-200 [&::-webkit-details-marker]:hidden">
                 {t("planner.customizeSquareSize")}
                 <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-gray-500 transition-transform group-open:rotate-180" />
@@ -219,7 +218,7 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
             </details>
             {sizeError && <p className="mt-1 text-xs text-danger peer-open:hidden">{sizeError}</p>}
             {/* Why Save became "Create a new bed", also with the field closed. */}
-            {!sizeOpen && sizeHint && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{sizeHint}</p>}
+            {sizeHint && <p className="mt-1 text-xs text-gray-500 peer-open:hidden dark:text-gray-400">{sizeHint}</p>}
           </div>
         ) : showSize && sizeInput}
         {/* Text fields with a decimal keypad: a native number field shows spin arrows and the browser's separator ("1.8"), not the app's ("1,8"). Metres, or feet in imperial. */}

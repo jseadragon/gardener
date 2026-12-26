@@ -273,16 +273,22 @@ describe("BedDialog: layout and square size", () => {
     seed([bed]);
     const { dialog, onSave } = open({ bed, placedOnMap: true });
     await userEvent.click(customize(dialog));
-    expect(dialog.getByText(/keeps its own cell size/)).toBeInTheDocument();
+    const details = () => customize(dialog).closest("details")!;
+    expect(within(details()).getByText(/keeps its own cell size/)).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
     fireEvent.change(dialog.getByLabelText("Square size (cm)"), { target: { value: "30" } });
     expect(dialog.queryByRole("button", { name: "Save" })).toBeNull();
-    expect(dialog.getByText(/Beds with crops or history keep their cell size/)).toBeInTheDocument();
-    // Closing the field keeps the reason for "Create a new bed" in view.
+    expect(within(details()).getByText(/Beds with crops or history keep their cell size/)).toBeInTheDocument();
+    // Closing the field keeps the reason for "Create a new bed" in view (a copy below it, hidden by CSS while open).
     await userEvent.click(customize(dialog));
-    await waitFor(() => expect(customize(dialog).closest("details")).not.toHaveAttribute("open"));
-    expect(customize(dialog).closest("details")!.nextElementSibling).toHaveTextContent(/Beds with crops or history keep their cell size/);
+    await waitFor(() => expect(details()).not.toHaveAttribute("open"));
+    expect(details().nextElementSibling).toHaveTextContent(/Beds with crops or history keep their cell size/);
+    // Also after the field remounts closed (layout round trip).
     await userEvent.click(customize(dialog));
+    await userEvent.click(dialog.getByRole("radio", { name: "Grid" }));
+    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    expect(details()).not.toHaveAttribute("open");
+    expect(details().nextElementSibling).toHaveTextContent(/Beds with crops or history keep their cell size/);
     const place = dialog.getByRole("checkbox", { name: "Use the old bed’s place on the map" });
     expect(place).toBeChecked();
     await userEvent.click(dialog.getByRole("button", { name: "Create a new bed with this grid" }));
@@ -300,7 +306,7 @@ describe("BedDialog: layout and square size", () => {
     const first = open({ bed });
     await userEvent.click(customize(first.dialog));
     fireEvent.change(first.dialog.getByLabelText("Square size (cm)"), { target: { value: "30" } });
-    expect(first.dialog.getByText(/its rotation hints still count what grew in the old bed/)).toBeInTheDocument();
+    expect(within(customize(first.dialog).closest("details")!).getByText(/its rotation hints still count what grew in the old bed/)).toBeInTheDocument();
     await userEvent.click(first.dialog.getByRole("button", { name: "Create a new bed with this grid" }));
     expect(within(screen.getByRole("dialog")).getByText(/rotation hints still count what grew in the old bed/)).toBeInTheDocument();
     cleanup();
