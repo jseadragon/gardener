@@ -5,7 +5,7 @@ import type { PantryItem } from "@/types/pantry";
 import { PRODUCT_NUTRITION } from "@/types/animal";
 import { bedPlantAreas, capToConsumption, DAILY_KCAL_PER_PERSON, getForecastProductKg, plantAreaM2, PRODUCT_TYPES } from "@/lib/metrics";
 import { addWeeks, addDays, parseISO, getMonth } from "date-fns";
-import { bedAt, isSkippedPlan, occupancy, plantingsAt, seasonOf, usableCells, type OccupancyCtx, type OccupancyOf } from "@/lib/occupancy";
+import { bedAt, cachedOccupancy, isSkippedPlan, occupancy, plantingsAt, seasonOf, usableCells, type OccupancyCtx, type OccupancyOf } from "@/lib/occupancy";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import { getPhaseWindows, plantedHarvestWindow } from "@/lib/season";
 import { bedCellCm, plantingKeyAreaM2, plantingLayout } from "@/lib/plantCounts";
@@ -351,7 +351,8 @@ export function forecastPlanting(p: Planting, bed: Bed, ctx: ForecastCtx, occOf:
   // Overlaps: the planting's share of each cell's occupied days in its window.
   const own = new Map<string, number>();
   const total = new Map<string, number>();
-  for (const e of plantingsAt(bed, from, to, ctx, occOf)) {
+  // Only this planting's keys are read: on a full 2,000-cell bed that saves the work for every other key (§10).
+  for (const e of plantingsAt(bed, from, to, ctx, occOf, new Set(keys))) {
     total.set(e.key, (total.get(e.key) ?? 0) + e.share);
     if (e.planting.id === p.id) own.set(e.key, e.share);
   }
@@ -389,12 +390,16 @@ export function forecastPlanting(p: Planting, bed: Bed, ctx: ForecastCtx, occOf:
 export function plannedPlantingForecasts(gardens: Garden[], ctx: Omit<ForecastCtx, "gardenCreatedAt">): PlantingForecast[] {
   const today = new Date(ctx.today.getFullYear(), ctx.today.getMonth(), ctx.today.getDate());
   const out: PlantingForecast[] = [];
+  // One occupancy per planting for the whole call: every plan of a bed reads the bed's other
+  // plantings (plantingsAt), so without it a bed of P plantings costs P² occupancies (§10).
+  // Each planting belongs to one garden, so its context never changes within the call.
+  const occOf = cachedOccupancy();
   for (const g of gardens) {
     const gctx: ForecastCtx = { ...ctx, gardenCreatedAt: g.createdAt };
     for (const b of g.beds) {
       for (const p of b.plantings ?? []) {
         if (p.status !== "planned") continue;
-        const fc = forecastPlanting(p, b, gctx);
+        const fc = forecastPlanting(p, b, gctx, occOf);
         if (!fc || fc.areaM2 <= 0 || (fc.harvest && fc.harvest.end < today)) continue;
         out.push(fc);
       }

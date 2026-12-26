@@ -73,7 +73,7 @@ export const SeasonsList = memo(function SeasonsList({ garden, archives, ctx, on
 
 function SeasonDialog({ entry, ctx, onClose, onOpenBed }: { entry: SeasonEntry; ctx: OccupancyCtx; onClose: () => void; onOpenBed: (bedId: string, month: Date) => void }) {
   const { t } = useTranslation();
-  const { formatDate } = useFormat();
+  const { formatArea, formatDate } = useFormat();
   const getPlantName = usePlantName();
   const month = seasonMiddleMonth(entry.season, ctx) ?? seasonOpeningMonth(entry.season, ctx);
 
@@ -110,7 +110,7 @@ function SeasonDialog({ entry, ctx, onClose, onOpenBed }: { entry: SeasonEntry; 
                   <li key={crop.plantId} className="flex items-center gap-1.5 text-sm text-gray-700 dark:text-gray-300">
                     <PlantIconDisplay plantId={crop.plantId} emoji={ctx.plantMap.get(crop.plantId)?.icon ?? ""} size={18} />
                     <span>{getPlantName(crop.plantId)}</span>
-                    <span className="text-xs text-gray-500 tabular-nums dark:text-gray-400">{t("season.cells", { count: crop.cells })}</span>
+                    <span className="text-xs text-gray-500 tabular-nums dark:text-gray-400">{crop.areaM2 !== undefined ? formatArea(crop.areaM2) : t("season.cells", { count: crop.cells })}</span>
                   </li>
                 ))}
               </ul>

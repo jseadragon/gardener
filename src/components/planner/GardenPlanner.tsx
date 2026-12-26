@@ -33,13 +33,15 @@ import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { generateShareUrl } from "@/lib/sharing";
 import { importedBedPlantings } from "@/lib/plantings";
-import { bedAt, isSkippedPlan, seasonOf } from "@/lib/occupancy";
+import { bedAt, isSkippedPlan, seasonOf, suggestPlannedDate } from "@/lib/occupancy";
 import { historySeasonCount } from "@/lib/lifecycle";
 import { toISODate } from "@/lib/format";
 import { getGardenSowingAgenda, getPlantableNow } from "@/lib/advisor";
 import { usePointerFine } from "./usePointerFine";
 import { validatePlacement, analyzeNeighbours, getCellConflicts, getPlacementHints } from "@/lib/placementValidation";
 import { bedCellCm, bedLayout, plantsOnRows } from "@/lib/plantCounts";
+import { bedFreeRoom, dropCell, findFreeSpot, rectKeys, stationRect, takenKeys } from "@/lib/freeBeds";
+import { usePlantingSize } from "./usePlantingSize";
 import { recommendBedPlanting, getRecommendedPlants, type PlantingStrategy, type PlantingDirection } from "@/lib/bedRecommendation";
 import { CropRotation } from "./CropRotation";
 import { BedTimeline } from "./BedTimeline";
@@ -68,7 +70,8 @@ type BedDialogState = { open: false } | { open: true; bedId?: string };
 export function GardenPlanner() {
   const { t } = useTranslation();
   const pointerFine = usePointerFine();
-  const { formatLength } = useFormat();
+  const { formatLength, formatPlantingSize } = useFormat();
+  const plantingSize = usePlantingSize();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -76,6 +79,7 @@ export function GardenPlanner() {
     gardens, storedActiveGardenId, addGarden, setActiveGarden, updateBed, deleteBed, deleteGarden,
     setCell, updateCell, removeCell, togglePath, seasonArchives, gridCellSizeCm, lastFrostDate,
     duplicateGarden, duplicateBed, restoreBed, restoreGarden, setBedPlantings, clearBed, endSeason, replaceGarden, canCloneSite,
+    placePlanting, addPlanting, updatePlanting, deletePlanting,
   } = useStore(useShallow((s) => ({
     gardens: s.gardens, storedActiveGardenId: s.activeGardenId, addGarden: s.addGarden, setActiveGarden: s.setActiveGarden,
     updateBed: s.updateBed, deleteBed: s.deleteBed, deleteGarden: s.deleteGarden, setCell: s.setCell,
@@ -84,6 +88,7 @@ export function GardenPlanner() {
     duplicateGarden: s.duplicateGarden, duplicateBed: s.duplicateBed, restoreBed: s.restoreBed, restoreGarden: s.restoreGarden,
     setBedPlantings: s.setBedPlantings, clearBed: s.clearBed, endSeason: s.endSeason, replaceGarden: s.replaceGarden,
     canCloneSite: s.canCloneSite,
+    placePlanting: s.placePlanting, addPlanting: s.addPlanting, updatePlanting: s.updatePlanting, deletePlanting: s.deletePlanting,
   })));
   const plants = usePlants();
   const plantMap = usePlantMap();
@@ -257,11 +262,16 @@ export function GardenPlanner() {
 
   // --- Analysis of the shown bed --------------------------------------------
   const frostWeeks = openBed ? getFrostProtectionWeeks(openBed) : 0;
-  const analysis = useMemo(() => (shownBed ? analyzeNeighbours(shownBed, plantMap) : { conflicts: [], companionPairs: 0 }), [shownBed, plantMap]);
+  // Free beds: the per-cell neighbour analysis is meaningless at 10 cm; the per-planting one comes with the editor (3b).
+  const openFree = !!openBed && bedLayout(openBed) === "free";
+  const analysis = useMemo(
+    () => (shownBed && !openFree ? analyzeNeighbours(shownBed, plantMap) : { conflicts: [], companionPairs: 0 }),
+    [shownBed, openFree, plantMap],
+  );
   const conflictMap = useMemo(() => getCellConflicts(analysis.conflicts), [analysis]);
   const hints = useMemo(
-    () => (shownBed && placingPlant ? getPlacementHints(placingPlant.id, shownBed, plantMap) : undefined),
-    [shownBed, placingPlant, plantMap],
+    () => (shownBed && placingPlant && !openFree ? getPlacementHints(placingPlant.id, shownBed, plantMap) : undefined),
+    [shownBed, placingPlant, openFree, plantMap],
   );
   // In a bed: that bed's type and protection. On the overview: the union of all beds of the
   // garden (the same agenda as "Heute" and the calendar), so it never says less than a bed would.
@@ -270,10 +280,10 @@ export function GardenPlanner() {
       ? getPlantableNow(plants, lastFrostDate, { frostProtectionWeeks: frostWeeks, environmentType: openBed.environmentType })
       : getGardenSowingAgenda(plants, lastFrostDate, (activeGarden?.beds ?? []).map((b) => ({
           id: b.id, name: b.name, environmentType: b.environmentType ?? "outdoor_bed", frostProtectionWeeks: getFrostProtectionWeeks(b),
-          freeCells: b.width * b.height - new Set(b.paths ?? []).size - b.cells.length,
+          ...bedFreeRoom(b, gridCellSizeCm),
           plantIds: [...new Set(b.cells.map((c) => c.plantId))],
         }))).now.filter((r) => r.action !== "sow_indoors"),
-    [plants, lastFrostDate, frostWeeks, openBed, activeGarden?.beds],
+    [plants, lastFrostDate, frostWeeks, openBed, activeGarden?.beds, gridCellSizeCm],
   );
   const bedFitIds = useMemo(
     () => (shownBed ? getRecommendedPlants(shownBed, plants, { gridCellSizeCm: bedCellCm(shownBed, gridCellSizeCm), lastFrostDate }).map((r) => r.plant.id) : []),
@@ -319,6 +329,45 @@ export function GardenPlanner() {
     }
     return true;
   }, [activeGardenId, plantMap, gridCellSizeCm, setCell, pushUndo, guardUndo, t, resolveParams, setFeedback, toast]);
+
+  /**
+   * Free beds, stage 3a (design plant-counts §7.3): the crop gets one station's rectangle
+   * (stationRect) at `at` when that ground is free, else at the first free spot. Now: a
+   * growing planting; a month view: a plan for that month. Undo restores the bed's plantings.
+   */
+  const placeFree = useCallback((bed: Bed, plantId: string, at?: { x: number; y: number }): boolean => {
+    if (!activeGardenId) return false;
+    if (pastView) {
+      setFeedback(t("planner.plan.pastReadOnly"));
+      return false;
+    }
+    const cm = bedCellCm(bed, gridCellSizeCm);
+    const size = stationRect(plantMap.get(plantId), cm, bed);
+    const sizeText = formatPlantingSize(size.w * cm, size.h * cm);
+    // What stands on the ground at the viewed time: today's crops, or the month's.
+    const rows = viewMonth && view && bed.id === openBed?.id ? view.bed.cells : bed.cells;
+    const spot = findFreeSpot(bed, takenKeys(bed, rows), size, at);
+    if (!spot) {
+      setFeedback(t("planner.free.noRoom", { size: sizeText }));
+      return false;
+    }
+    const gid = activeGardenId;
+    const before = bed.plantings;
+    const keys = rectKeys(spot);
+    let id: string | null;
+    if (viewMonth) {
+      const today = toISODate(ctx.today);
+      const date = suggestPlannedDate(bed, plantId, keys, viewMonth, ctx);
+      id = addPlanting(gid, bed.id, { plantId, cells: keys, plannedDate: date < today ? today : date });
+    } else {
+      id = placePlanting(gid, bed.id, { plantId, cells: keys, plantedDate: toISODate() });
+    }
+    // Refused by the bed's byte budget: the store's notice says why.
+    if (!id) return false;
+    pushUndo({ label: "place", undo: () => useStore.getState().setBedPlantings(gid, bed.id, before) });
+    setFeedback(t("planner.free.placed", { plant: getPlantName(plantId), size: sizeText }), "info");
+    return true;
+  }, [activeGardenId, pastView, gridCellSizeCm, plantMap, formatPlantingSize, viewMonth, view, openBed?.id, ctx, addPlanting, placePlanting, pushUndo, setFeedback, t, getPlantName]);
 
   const { planAt, planNext, offerPlanAfter, changePlan } = usePlanActions({
     gardenId: activeGardenId, openBed, viewMonth, view, ctx, gridCellSizeCm, placingPlantId: placingPlant?.id ?? null,
@@ -398,7 +447,8 @@ export function GardenPlanner() {
         revealCell(x, y);
         return;
       }
-      if (viewMonth) planAt(placingPlant.id, x, y);
+      if (bedLayout(bed) === "free") placeFree(bed, placingPlant.id, { x, y });
+      else if (viewMonth) planAt(placingPlant.id, x, y);
       else placeAt(bed, placingPlant.id, x, y);
       return;
     }
@@ -455,6 +505,13 @@ export function GardenPlanner() {
     const { active, over } = event;
     const plantId = active.data.current?.plantId as string | undefined;
     const bedId = over?.data.current?.bedId as string | undefined;
+    // A free bed's canvas: the crop goes where it was dropped (its centre), or the first free spot.
+    if (plantId && bedId && over?.data.current?.free) {
+      const bed = activeGarden?.beds.find((b) => b.id === bedId);
+      if (!bed) return;
+      placeFree(bed, plantId, dropCell(active.rect.current.translated, over.rect, bed));
+      return;
+    }
     const x = over?.data.current?.x as number | undefined;
     const y = over?.data.current?.y as number | undefined;
     if (!plantId || !bedId || x === undefined || y === undefined) return;
@@ -506,7 +563,8 @@ export function GardenPlanner() {
 
   const handleDuplicateBed = useCallback((bedId: string) => {
     if (!activeGardenId) return;
-    duplicateBed(activeGardenId, bedId);
+    // A free bed over its byte budget is not copied; the store's notice says why.
+    if (!duplicateBed(activeGardenId, bedId)) return;
     toast(t("planner.bedDuplicated"), "success");
   }, [activeGardenId, duplicateBed, toast, t]);
 
@@ -535,12 +593,17 @@ export function GardenPlanner() {
     const gid = activeGardenId;
     const bedId = openBed.id;
     const before = openBed.plantings;
-    removeCell(gid, bedId, cell.cellX, cell.cellY);
+    // Free beds: a planting is one rectangle, removed whole (design plant-counts §7.4).
+    const freePlanting = bedLayout(openBed) === "free" && cell.plantingId !== undefined
+      ? openBed.plantings.find((p) => p.id === cell.plantingId && p.status === "growing")
+      : undefined;
+    if (freePlanting) deletePlanting(gid, bedId, freePlanting.id);
+    else removeCell(gid, bedId, cell.cellX, cell.cellY);
     setInspectKey(null);
     toast(t("planner.plantRemoved", { name: getPlantName(cell.plantId) }), "success", {
       action: { label: t("common.undo"), onClick: guardUndo(() => useStore.getState().setBedPlantings(gid, bedId, before)) },
     });
-  }, [activeGardenId, openBed, removeCell, toast, t, getPlantName, setInspectKey, guardUndo]);
+  }, [activeGardenId, openBed, removeCell, deletePlanting, toast, t, getPlantName, setInspectKey, guardUndo]);
 
   const handleAutoFill = (strategy: PlantingStrategy, direction: PlantingDirection) => {
     const bed = autoFillBedId ? findBed(autoFillBedId) : undefined;
@@ -601,7 +664,8 @@ export function GardenPlanner() {
       if (!(await confirm(t("site.duplicateWithoutMap"), { confirmLabel: t("site.duplicateWithoutMapAction"), danger: false }))) return;
       withSite = false;
     }
-    const { siteCopied } = duplicateGarden(garden.id, { withSite });
+    const { siteCopied, refused } = duplicateGarden(garden.id, { withSite });
+    if (refused) return;
     closeBed();
     if (siteCopied || !garden.site) toast(t("planner.gardenDuplicated"), "success");
     else toast(t("site.gardenDuplicatedWithoutMap"), "info");
@@ -788,7 +852,16 @@ export function GardenPlanner() {
         onClose={() => setInspectKey(null)}
         onPlantMore={plantMore}
         onRemove={handleRemoveCell}
-        onUpdate={(updates) => updateCell(activeGardenId, openBed.id, inspectedPos[0], inspectedPos[1], updates)}
+        onUpdate={(updates) => {
+          // Free beds edit the whole planting: one cell must never split off a rectangle.
+          if (openFree && inspectedPlanting?.status === "growing") {
+            const fields: Parameters<typeof updatePlanting>[3] = {};
+            for (const k of ["variety", "notes", "plantedDate"] as const) if (k in updates) fields[k] = updates[k];
+            updatePlanting(activeGardenId, openBed.id, inspectedPlanting.id, fields);
+          } else {
+            updateCell(activeGardenId, openBed.id, inspectedPos[0], inspectedPos[1], updates);
+          }
+        }}
         hideHeader={variant === "sheet"}
         compact={variant === "sheet" && !sheetFull}
         onExpand={() => { setSheetFull(true); if (inspectKey) setRevealKey(`${inspectKey}-${Date.now()}`); }}
@@ -910,6 +983,7 @@ export function GardenPlanner() {
                 onDelete={() => void handleDeleteBed(openBed.id)}
                 onShowOnMap={hasMap ? () => showOnMap(openBed.id) : undefined}
                 placedOnMap={placedOnMap.has(openBed.id)}
+                onPlaceFree={openFree && placingPlant ? () => placeFree(openBed, placingPlant.id) : undefined}
               />
               <aside className="sticky top-4 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xs md:block dark:border-white/10 dark:bg-gray-900">
                 {paletteOrInspector("desktop")}
@@ -959,7 +1033,9 @@ export function GardenPlanner() {
                         : inspecting ? t("planner.plan.cellTitle") : placingPlant ? t(viewMonth ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : t("planner.paletteTitle")}
                     </span>
                     <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
-                      {inspecting && inspectedPos
+                      {inspecting && openFree && inspectedPlanting
+                        ? plantingSize(inspectedPlanting, openBed)
+                        : inspecting && inspectedPos
                         ? t(bedLayout(openBed) === "squares" ? "planner.squarePosition" : "planner.cellPosition", { row: inspectedPos[1] + 1, col: inspectedPos[0] + 1 })
                         : placingPlant ? t("planner.sheetChangePlant") : t("planner.sheetPickHint")}
                     </span>

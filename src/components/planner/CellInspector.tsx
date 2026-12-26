@@ -17,7 +17,8 @@ import { PlantInfoPanel } from "./PlantInfoPanel";
 import { PlantCountField } from "./PlantCountField";
 import { useStore } from "@/store";
 import { useShallow } from "zustand/react/shallow";
-import { bedCellCm, bedLayout, defaultPerSquare } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, defaultPerSquare, plantsInPlanting } from "@/lib/plantCounts";
+import { usePlantingSize } from "./usePlantingSize";
 import { varietyPlaceholder } from "@/data/varietyExamples";
 
 interface Props {
@@ -84,7 +85,7 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
             {cell?.variety && <span className="font-normal text-gray-500 dark:text-gray-400"> · {cell.variety}</span>}
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {bed.name} · {t(bedLayout(bed) === "squares" ? "planner.squarePosition" : "planner.cellPosition", { row: cellY + 1, col: cellX + 1 })}
+            {bedLayout(bed) === "free" ? bed.name : <>{bed.name} · {t(bedLayout(bed) === "squares" ? "planner.squarePosition" : "planner.cellPosition", { row: cellY + 1, col: cellX + 1 })}</>}
           </p>
         </div>
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
@@ -113,8 +114,15 @@ function GrowingInspector({
   const getPlantName = usePlantName();
   const name = getPlantName(plant.id);
   const squares = bedLayout(bed) === "squares";
+  const free = bedLayout(bed) === "free";
   const planting = cell.plantingId !== undefined ? bed.plantings.find((p) => p.id === cell.plantingId && p.status === "growing") : undefined;
   const perSquare = usePerSquareFact(bed, plant);
+  const plantingSize = usePlantingSize();
+  const { gridCellSizeCm } = useStore(useShallow((s) => ({ gridCellSizeCm: s.gridCellSizeCm })));
+  // Free beds: the planting's size and plants (its count, else the stations at the crop's spacing, design §3.4).
+  const freeLine = free && planting
+    ? `${plantingSize(planting, bed)} · ${t("planner.cellPlants", { count: plantsInPlanting(planting, plant, bed, gridCellSizeCm) })}`
+    : null;
   // Height of the notes field where field-sizing is not supported: fixed at mount, so the first keystroke does not make
   // the field jump from 2 to 5 rows.
   const [notesRows] = useState(() => (cell.notes ? 5 : 2));
@@ -140,7 +148,7 @@ function GrowingInspector({
             {cell.variety && <span className="font-normal text-gray-500 dark:text-gray-400"> · {cell.variety}</span>}
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {bed.name} · {t(squares ? "planner.squarePosition" : "planner.cellPosition", { row: cell.cellY + 1, col: cell.cellX + 1 })}
+            {bed.name} · {freeLine ?? t(squares ? "planner.squarePosition" : "planner.cellPosition", { row: cell.cellY + 1, col: cell.cellX + 1 })}
           </p>
         </div>
         <IconButton icon={X} label={t("planner.closeInspector")} onClick={onClose} className="-mt-1 -mr-1" />
@@ -193,6 +201,8 @@ function GrowingInspector({
         </button>
       ) : <>
       <div className="space-y-3">
+        {/* The sheet header names the plant only: the size and plants stay in view here. */}
+        {freeLine && hideHeader && <p className="text-sm text-gray-700 dark:text-gray-300">{freeLine}</p>}
         {planting && squares && <PlantCountField gardenId={gardenId} bed={bed} planting={planting} plant={plant} cellX={cell.cellX} cellY={cell.cellY} />}
         <Input
           label={t("planner.variety")}

@@ -209,6 +209,8 @@ describe("glossary (docs/GLOSSARY.md)", () => {
       { variant: /\bhileras?\b/i, use: "fila" },
       { variant: /\bcompañeras?\b/i, use: "asociaciones" },
       { variant: /\btunel de plastico\b/i, use: "túnel de plástico" },
+      // A station of a free bed is a "golpe" (docs/GLOSSARY.md).
+      { variant: /(?<!\p{L})estaci(ó|o)n(es)?(?!\p{L})/iu, use: "golpe" },
     ],
     fr: [
       { variant: /\ben intérieur\b/i, use: "à l’abri" },
@@ -218,6 +220,8 @@ describe("glossary (docs/GLOSSARY.md)", () => {
       { variant: /(?<!mètres? |pieds? |potagers? en )(?<!\p{L})carrés?(?!\p{L})/iu, use: "planche / bac surélevé" },
       { variant: /\bcellules?\b/i, use: "case" },
       { variant: /\bcompagnes\b|^Compagnons$/i, use: "associations" },
+      // A station of a free bed is a "poquet" (docs/GLOSSARY.md).
+      { variant: /\bstations?\b/i, use: "poquet" },
     ],
   };
 
@@ -236,8 +240,8 @@ describe("glossary (docs/GLOSSARY.md)", () => {
     const old = {
       de: ["eine Zelle belegt", "Zellentage", "Pflanzen pro Quadrat", "in 4 Quadraten"],
       sv: ["en cell i planeraren", "celldagar"],
-      es: ["Eliminar cantero", "días-celda", "Compañeras", "Sembrar en interior"],
-      fr: ["Supprimer la parcelle", "dans ce carré", "Grille : 4 cellules", "Semis en intérieur"],
+      es: ["Eliminar cantero", "días-celda", "Compañeras", "Sembrar en interior", "3 estaciones"],
+      fr: ["Supprimer la parcelle", "dans ce carré", "Grille : 4 cellules", "Semis en intérieur", "5 stations"],
     };
     for (const lang of ["de", "es", "fr", "sv"] as const) {
       for (const s of old[lang]) expect(DENY[lang].some((d) => d.variant.test(s)), s).toBe(true);

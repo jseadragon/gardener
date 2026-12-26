@@ -4,6 +4,13 @@ import { normalizeGardens, withPlantings } from "@/lib/plantings";
 import { sanitizeSite, siteByteSize } from "@/lib/site";
 import { useStore } from "@/store";
 import { rng } from "./plantingsFixtures";
+import { freeProjectionBytes, GRID_LIMITS } from "@/lib/plantCounts";
+import { plannedPlantingForecasts } from "@/lib/sufficiency";
+import { bedUseByMonth } from "@/lib/analytics";
+import plantsData from "@/data/plants.json";
+import type { Plant } from "@/types/plant";
+
+const catalogMap = new Map((plantsData as Plant[]).map((p) => [p.id, p]));
 
 /**
  * Size budget (design §5.4): a deterministic 10-year heavy user, 20 beds of
@@ -203,5 +210,96 @@ describe("merge cost (property map)", () => {
     });
     // ~20–40 ms locally after removing the redundant re-sanitising (it was ~90 ms); generous for busy CI workers.
     expect(Math.min(...runs)).toBeLessThan(500);
+  });
+});
+
+// --- free beds (docs/design/plant-counts-and-free-beds.md §4.2, §10, §12) ------------------------
+
+/**
+ * The free-bed heavy user of §4.2: six 6 × 1.2 m beds at 10 cm (720 cells),
+ * three full cycles a year for ten years, six plantings of 120 keys filling
+ * the bed each cycle, real planting ids and dates, no notes.
+ */
+function freeBedUser() {
+  const r = rng(125);
+  const hex = (n: number) => Array.from({ length: n }, () => r.int(16).toString(16)).join("");
+  const uuid = () => `pl-${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`;
+  const day = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const beds: Bed[] = [];
+  for (let b = 0; b < 6; b++) {
+    const plantings: Planting[] = [];
+    for (let year = 2017; year <= 2026; year++) {
+      for (let cycle = 0; cycle < 3; cycle++) {
+        const current = year === 2026 && cycle === 2;
+        for (let block = 0; block < 6; block++) {
+          // 10 × 12 cells side by side along the 60-cell bed.
+          const cells = Array.from({ length: 120 }, (_, i) => `${block * 10 + (i % 10)}-${Math.floor(i / 10)}`);
+          const planted = day(year, 3 + cycle * 3, 1 + block);
+          const p: Planting = { id: uuid(), plantId: r.pick(PLANTS), cells, status: current ? "growing" : "cleared", plannedDate: planted, plantedDate: planted, updatedAt: `${planted}T08:00:00.000Z` };
+          if (!current) p.clearedDate = day(year, 5 + cycle * 3, 10 + block);
+          plantings.push(p);
+        }
+      }
+    }
+    beds.push(withPlantings({ id: `free-${b}`, name: `Freiformbeet ${b + 1}`, x: 0, y: b, width: 60, height: 12, environmentType: "outdoor_bed", cells: [], plantings, layout: "free", cellSizeCm: 10 }, plantings));
+  }
+  const garden: Garden = { id: "free-garden", name: "Hof", season: "2026", beds, createdAt: "2017-01-01T00:00:00.000Z", updatedAt: "2026-09-01T00:00:00.000Z" };
+  return [garden];
+}
+
+/** A full 2,000-cell free bed (4 × 5 m at 10 cm) with three cycles of 40 plantings of 50 keys in 2026. */
+function fullFreeBed(): Bed {
+  const plantings: Planting[] = [];
+  for (let cycle = 0; cycle < 3; cycle++) {
+    for (let block = 0; block < 40; block++) {
+      const bx = (block % 8) * 5;
+      const by = Math.floor(block / 8) * 10;
+      const cells = Array.from({ length: 50 }, (_, i) => `${bx + (i % 5)}-${by + Math.floor(i / 5)}`);
+      const planted = `2026-${String(3 + cycle * 3).padStart(2, "0")}-01`;
+      const p: Planting = { id: `c${cycle}-b${block}`, plantId: PLANTS[block % PLANTS.length], cells, status: cycle === 2 ? "planned" : cycle === 1 ? "growing" : "cleared", updatedAt: "2026-01-01T00:00:00.000Z", plannedDate: planted };
+      if (cycle < 2) p.plantedDate = planted;
+      if (cycle === 0) p.clearedDate = "2026-05-20";
+      plantings.push(p);
+    }
+  }
+  return withPlantings({ id: "full", name: "Full", x: 0, y: 0, width: 40, height: 50, environmentType: "outdoor_bed", cells: [], plantings: [], layout: "free", cellSizeCm: 10 }, plantings);
+}
+
+/** Best of `n` runs in ms: wall-clock time on a busy test worker is noisy. */
+function bestOf(n: number, fn: () => void): number {
+  fn();
+  return Math.min(...Array.from({ length: n }, () => {
+    const t0 = performance.now();
+    fn();
+    return performance.now() - t0;
+  }));
+}
+
+describe("size budget (free beds)", () => {
+  it("the free-bed heavy user stays under 1.75 MB at rest, projection included, and survives sanitising whole", () => {
+    const gardens = freeBedUser();
+    const beds = gardens[0].beds;
+    expect(beds.every((b) => b.cells.length === 720 && b.layout === "free")).toBe(true);
+    expect(beds[0].plantings).toHaveLength(180);
+    const size = bytes({ gardens });
+    expect(size).toBeLessThan(1.75 * 1024 * 1024);
+    // The projection is stored whole (§4.1) and each bed stays inside its own budget.
+    for (const b of beds) expect(freeProjectionBytes(b)).toBeLessThan(GRID_LIMITS.freeBedBytes);
+    expect(normalizeGardens(gardens, []).gardens).toEqual(gardens);
+  });
+
+  it("a full 2,000-cell free bed derives, forecasts and counts bed use within the §10 budget (50 ms)", () => {
+    const bed = fullFreeBed();
+    expect(bed.cells).toHaveLength(2000);
+    const garden: Garden = { id: "g", name: "G", season: "2026", beds: [bed], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    const ctx = { lastFrostDate: "2026-05-15", today: new Date(2026, 6, 1), plantMap: catalogMap, locationLat: 48, gardenCreatedAt: garden.createdAt, gridCellSizeCm: 30 };
+    const derive = bestOf(5, () => withPlantings({ ...bed, cellsSig: undefined }, bed.plantings));
+    const forecast = bestOf(5, () => {
+      plannedPlantingForecasts([garden], ctx);
+      bedUseByMonth([bed], 2026, ctx);
+    });
+    expect(plannedPlantingForecasts([garden], ctx).length).toBeGreaterThan(0);
+    expect(derive).toBeLessThan(50);
+    expect(forecast).toBeLessThan(50);
   });
 });

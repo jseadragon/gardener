@@ -14,7 +14,7 @@ import type { Plant } from "@/types/plant";
 import { cellKey, isIsoDay, newPlantingId, splitPlanting } from "@/lib/plantings";
 import { isSkippedPlan, occupancy, plantingSeason, seasonOf, type OccupancyCtx } from "@/lib/occupancy";
 import { harvestStatus, isPerennial } from "@/lib/season";
-import { DEFAULT_METRIC_GRID_CM, plantsInPlanting } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, DEFAULT_METRIC_GRID_CM, plantingLayout, plantsInPlanting } from "@/lib/plantCounts";
 
 const SEASON_RE = /^\d{4}$/;
 const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
@@ -237,6 +237,8 @@ export interface SeasonCrop {
   plantId: string;
   /** Cells it held (summed over its blocks that season). */
   cells: number;
+  /** Free beds: the area it held, m² (set only while every block of it was free-layout; the list shows it instead of cells). */
+  areaM2?: number;
 }
 
 export interface SeasonBed {
@@ -260,10 +262,16 @@ export interface SeasonEntry {
   archivedAt?: string;
 }
 
-function addCrop(bed: SeasonBed, plantId: string, cells: number): void {
+function addCrop(bed: SeasonBed, plantId: string, cells: number, areaM2?: number): void {
   const crop = bed.crops.find((c) => c.plantId === plantId);
-  if (crop) crop.cells += cells;
-  else bed.crops.push({ plantId, cells });
+  if (!crop) {
+    bed.crops.push(areaM2 === undefined ? { plantId, cells } : { plantId, cells, areaM2 });
+    return;
+  }
+  // Mixed layouts (a free and a classic block) fall back to cells.
+  if (crop.areaM2 !== undefined && areaM2 !== undefined) crop.areaM2 += areaM2;
+  else delete crop.areaM2;
+  crop.cells += cells;
 }
 
 /**
@@ -294,7 +302,8 @@ export function gardenSeasonsList(garden: Garden, archives: SeasonArchive[], ctx
         sb = { bedId: bed.id, name: bed.name, fromArchive: false, live: true, crops: [] };
         e.beds.push(sb);
       }
-      addCrop(sb, p.plantId, p.cells.length);
+      const cm = bedCellCm(bed, gridCellSizeCm);
+      addCrop(sb, p.plantId, p.cells.length, plantingLayout(p, bed) === "free" ? (p.cells.length * cm * cm) / 10_000 : undefined);
       e.plants += plantsInPlanting(p, ctx.plantMap.get(p.plantId), bed, gridCellSizeCm);
       if (p.status === "planned") e.hasPlans = true;
     }
@@ -309,14 +318,25 @@ export function gardenSeasonsList(garden: Garden, archives: SeasonArchive[], ctx
       // A mapped bed's history lives in its plantings; once the bed is deleted the archive copy is all that is left.
       if (!ab || typeof ab !== "object" || (mapped.has(ab.id) && liveIds.has(ab.id)) || e.beds.some((b) => b.bedId === ab.id && b.fromArchive)) continue;
       const sb: SeasonBed = { bedId: ab.id, name: typeof ab.name === "string" ? ab.name : "", fromArchive: true, live: liveIds.has(ab.id), crops: [] };
+      // The copy's cells grouped per planting (per crop in copies without ids), counted like the live
+      // path: per key in classic beds, the layout's default in square and free beds, area in free beds.
       const seen = new Set<string>();
+      const groups = new Map<string, Planting>();
       for (const c of Array.isArray(ab.cells) ? ab.cells : []) {
         if (!c || typeof c.plantId !== "string") continue;
         const key = cellKey(c.cellX, c.cellY);
         if (seen.has(key)) continue;
         seen.add(key);
-        addCrop(sb, c.plantId, 1);
-        e.plants += 1;
+        const id = `${typeof c.plantingId === "string" ? c.plantingId : ""}|${c.plantId}`;
+        const group = groups.get(id);
+        if (group) group.cells.push(key);
+        else groups.set(id, { id, plantId: c.plantId, cells: [key], status: "growing", updatedAt: "" });
+      }
+      const free = bedLayout(ab) === "free";
+      const cm = bedCellCm(ab, gridCellSizeCm);
+      for (const g of groups.values()) {
+        addCrop(sb, g.plantId, g.cells.length, free ? (g.cells.length * cm * cm) / 10_000 : undefined);
+        e.plants += plantsInPlanting(g, ctx.plantMap.get(g.plantId), ab, gridCellSizeCm);
       }
       e.beds.push(sb);
     }

@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { usePlants } from "@/hooks/usePlants";
 import { getGardenSowingAgenda, type AgendaBedContext } from "@/lib/advisor";
 import { getFrostProtectionWeeks } from "@/types/garden";
+import { bedFreeRoom } from "@/lib/freeBeds";
 
 /**
  * "Jetzt säen & pflanzen" for the whole garden: the union of every bed's
@@ -12,7 +13,7 @@ import { getFrostProtectionWeeks } from "@/types/garden";
  * the calendar show — a crop appears here exactly when a bed's palette offers it.
  */
 export function useSowingAgenda() {
-  const { lastFrostDate, gardens } = useStore(useShallow((s) => ({ lastFrostDate: s.lastFrostDate, gardens: s.gardens })));
+  const { lastFrostDate, gardens, gridCellSizeCm } = useStore(useShallow((s) => ({ lastFrostDate: s.lastFrostDate, gardens: s.gardens, gridCellSizeCm: s.gridCellSizeCm })));
   const plants = usePlants();
   const [now] = useState(() => new Date());
   const beds = useMemo<AgendaBedContext[]>(
@@ -21,10 +22,11 @@ export function useSowingAgenda() {
       name: gardens.length > 1 ? `${g.name} · ${b.name}` : b.name,
       environmentType: b.environmentType ?? "outdoor_bed",
       frostProtectionWeeks: getFrostProtectionWeeks(b),
-      freeCells: b.width * b.height - new Set(b.paths ?? []).size - b.cells.length,
+      // Free cells; free beds also their free area (a crop needs one default footprint, design plant-counts §5).
+      ...bedFreeRoom(b, gridCellSizeCm),
       plantIds: [...new Set(b.cells.map((c) => c.plantId))],
     }))),
-    [gardens],
+    [gardens, gridCellSizeCm],
   );
   return useMemo(() => getGardenSowingAgenda(plants, lastFrostDate, beds, { now }), [plants, lastFrostDate, beds, now]);
 }

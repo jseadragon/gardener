@@ -12,7 +12,8 @@ interface Props {
   bed: Bed;
   plantMap: Map<string, Plant>;
   gridCellSizeCm: number;
-  companionPairs: number;
+  /** Good neighbour pairs; null where no neighbour analysis runs (free beds until stage 3b): the figure is left out. */
+  companionPairs: number | null;
   conflictPairs: number;
   className?: string;
 }
@@ -36,7 +37,7 @@ export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, 
     { label: t("bedStats.occupancy"), value: formatPercent(stats.occupancy) },
     { label: t("bedStats.species"), value: String(stats.species) },
     { label: t("bedStats.forecast"), value: `~${formatWeight(stats.yieldGrams)}` },
-    {
+    ...(companionPairs === null ? [] : [{
       label: t("bedStats.neighbours"),
       value: (
         <>
@@ -44,7 +45,7 @@ export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, 
           {conflictPairs > 0 && <Badge tone="warning" icon={TriangleAlert} className="ml-1.5 align-middle">{t("bedStats.conflictPairs", { count: conflictPairs })}</Badge>}
         </>
       ),
-    },
+    }]),
   ];
 
   return (

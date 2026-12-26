@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { ArrowLeft, CalendarDays, Copy, Eraser, Footprints, Pencil, Trash2, Wand2, ZoomIn, ZoomOut, Check, MousePointerClick, ShieldCheck, TriangleAlert, MapPin } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, Eraser, Footprints, Pencil, Plus, Trash2, Wand2, ZoomIn, ZoomOut, Check, MousePointerClick, ShieldCheck, TriangleAlert, MapPin } from "lucide-react";
 import type { Bed } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
@@ -18,7 +18,9 @@ import { BedStats } from "./BedStats";
 import { BedCropList } from "./BedCropList";
 import { GuildPicker } from "./GuildPicker";
 import { usePointerFine } from "./usePointerFine";
+import { FreeBedCanvas } from "./FreeBedCanvas";
 import { bedCellCm, bedCellCount, bedLayout, GRID_LIMITS, plantsOnRows } from "@/lib/plantCounts";
+import { freeBudgetUse, stationRect } from "@/lib/freeBeds";
 import { cellSizeLabel } from "@/lib/format";
 
 const SM_QUERY = "(min-width: 640px)";
@@ -72,6 +74,8 @@ interface Props {
   timeline?: ReactNode;
   /** BedSensorStrip: the bed's sensors, above the key figures (renders nothing without a sensor backend). */
   sensors?: ReactNode;
+  /** Free beds: "Place at a free spot" for the crop being placed (keyboard and small screens). */
+  onPlaceFree?: () => void;
 }
 
 /**
@@ -136,7 +140,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   const {
     gardenId, bed, plantMap, gridCellSizeCm, mode, placingPlant, hints, conflicts, conflictMap, companionPairs,
     selectedKey, zoom, feedback, onZoom, onActivate, onBack, onStopMode, onSelectCell, onEdit, onAutoFill, onPathMode, onClear, onDuplicate, onDelete, onShowOnMap, placedOnMap,
-    planMonth = null, readOnly = false, timeInfo, feedbackTone = "warning", feedbackId, timeBar, banner, timeline, sensors,
+    planMonth = null, readOnly = false, timeInfo, feedbackTone = "warning", feedbackId, timeBar, banner, timeline, sensors, onPlaceFree,
   } = props;
   // Auto-fill and Clear bed act on today's crops: only offered in the Now view.
   const planView = !!planMonth;
@@ -161,15 +165,21 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   // From sm on the zoom buttons sit in the header; on phones they move into the bed menu.
   const wide = useSyncExternalStore(subscribeSm, () => window.matchMedia(SM_QUERY).matches, () => true);
   const fmt = useFormat();
-  const { formatNumber, formatPercent, formatDimensions } = fmt;
+  const { formatNumber, formatPercent, formatDimensions, formatPlantingSize } = fmt;
+  // Free beds (design plant-counts §7.3): the canvas instead of BedGrid; no zoom, paths, auto-fill or guilds yet (stage 3b).
+  const free = bedLayout(bed) === "free";
   const getPlantName = usePlantName();
   const placingName = placingPlant ? t(planView ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : "";
   const placingHint = planView
     ? (fine ? "planner.plan.planHintClick" : "planner.plan.planHint")
     : (fine ? "planner.placingHintClick" : "planner.placingHint");
+  const freeCm = free ? bedCellCm(bed, gridCellSizeCm) : 0;
+  const placingRect = free && placingPlant ? stationRect(placingPlant, freeCm, bed) : null;
+  const freeHint = placingRect ? t(fine ? "planner.free.placeHintClick" : "planner.free.placeHint", { size: formatPlantingSize(placingRect.w * freeCm, placingRect.h * freeCm) }) : "";
+  const budgetUse = free ? freeBudgetUse(bed) : 0;
   const envType = bed.environmentType ?? "outdoor_bed";
   const frostWeeks = getFrostProtectionWeeks(bed);
-  const sideBySide = bed.height > bed.width;
+  const sideBySide = !free && bed.height > bed.width;
   const cellCm = bedCellCm(bed, gridCellSizeCm);
   const squares = bedLayout(bed) === "squares";
   const size = formatDimensions(bed.width * cellCm, bed.height * cellCm);
@@ -208,7 +218,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
           <h2 className="line-clamp-2 text-lg font-semibold break-words text-gray-900 dark:text-gray-100" title={bed.name}>{bed.name}</h2>
           {/* Wraps instead of truncating; each part stays whole ("1,2 × 2,4 m", "32 Pflanzen"). */}
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {[size, t(`planner.environmentTypes.${envType}`), squares ? t("planner.squareMeta", { size: cellSizeLabel(fmt, cellCm) }) : null, plants > 0 ? t("season.plants", { count: plants }) : null]
+            {[size, t(`planner.environmentTypes.${envType}`), squares ? t("planner.squareMeta", { size: cellSizeLabel(fmt, cellCm) }) : free ? t("planner.freeMeta", { size: cellSizeLabel(fmt, cellCm) }) : null, plants > 0 ? t("season.plants", { count: plants }) : null]
               .filter((part): part is string => !!part)
               .map((part) => part.replace(/ /g, "\u00a0"))
               .join(" · ")}
@@ -225,22 +235,24 @@ export const BedEditor = memo(function BedEditor(props: Props) {
         {frostWeeks > 0 && <span className="hidden @2xl/bed:contents"><Badge tone="info" icon={ShieldCheck}>{t("planner.frostProtectionBadge", { count: frostWeeks })}</Badge></span>}
         {/* Phones: zoom lives in the menu, so the bed name and its meta line get the width. */}
         <div className="-mr-1 flex shrink-0 items-center sm:mr-0 sm:gap-0.5">
+          {!free && <>
           <IconButton className="max-sm:hidden" icon={ZoomOut} label={t("planner.zoomOut")} title={t("planner.zoomButtonTitle", { action: t("planner.zoomOut"), level: zoomLevel })} aria-description={t("planner.zoomLevel", { level: zoomLevel })} onClick={() => onZoom(Math.max(0.6, Math.round((zoom - 0.2) * 10) / 10))} disabled={zoom <= 0.6} />
           {/* Hidden on a narrow card; the buttons carry the level (tooltip, aria-description), so it is never out of reach. */}
           <span className="hidden w-11 text-center text-xs text-gray-500 tabular-nums @xl/bed:inline dark:text-gray-400">{zoomLevel}</span>
           <IconButton className="max-sm:hidden" icon={ZoomIn} label={t("planner.zoomIn")} title={t("planner.zoomButtonTitle", { action: t("planner.zoomIn"), level: zoomLevel })} aria-description={t("planner.zoomLevel", { level: zoomLevel })} onClick={() => onZoom(Math.min(1.6, Math.round((zoom + 0.2) * 10) / 10))} disabled={zoom >= 1.6} />
+          </>}
           <Menu
             label={t("planner.bedActions", { name: bed.name })}
             items={[
-              ...(wide ? [] : [
+              ...(wide || free ? [] : [
                 { label: t("planner.zoomIn"), icon: ZoomIn, disabled: zoom >= 1.6, onSelect: () => onZoom(Math.min(1.6, Math.round((zoom + 0.2) * 10) / 10)) },
                 { label: t("planner.zoomOut"), icon: ZoomOut, disabled: zoom <= 0.6, onSelect: () => onZoom(Math.max(0.6, Math.round((zoom - 0.2) * 10) / 10)) },
                 "separator" as const,
               ]),
               { label: t("planner.editBed"), icon: Pencil, onSelect: onEdit },
-              ...(planView ? [] : [{ label: t("planner.autoFill"), icon: Wand2, onSelect: onAutoFill }]),
-              // Past months are history: paths are edited in the present.
-              ...(readOnly ? [] : [{ label: mode === "path" ? t("planner.pathModeDone") : t("planner.pathMode"), icon: Footprints, onSelect: onPathMode }]),
+              ...(planView || free ? [] : [{ label: t("planner.autoFill"), icon: Wand2, onSelect: onAutoFill }]),
+              // Past months are history: paths are edited in the present. Free beds draw paths with the editor (3b).
+              ...(readOnly || free ? [] : [{ label: mode === "path" ? t("planner.pathModeDone") : t("planner.pathMode"), icon: Footprints, onSelect: onPathMode }]),
               { label: t("common.duplicate"), icon: Copy, onSelect: onDuplicate },
               ...(onShowOnMap ? [{ label: t(placedOnMap ? "site.list.showOnMap" : "site.list.placeOnMap"), icon: MapPin, onSelect: onShowOnMap }] : []),
               "separator",
@@ -276,13 +288,19 @@ export const BedEditor = memo(function BedEditor(props: Props) {
               <PlantIconDisplay plantId={placingPlant.id} emoji={placingPlant.icon} size={20} />
             </span>
             <ModeText
-              title={`${placingName} ${plainText(t(placingHint))}`}
+              title={`${placingName} ${free ? freeHint : plainText(t(placingHint))}`}
               name={placingName}
-              hint={planView ? t(placingHint) : (
+              hint={free ? freeHint : planView ? t(placingHint) : (
                 <Trans i18nKey={placingHint} components={{ good: <HintMark kind="good" />, bad: <HintMark kind="bad" /> }} />
               )}
               feedback={message}
             />
+            {free && onPlaceFree && !readOnly && (
+              <Button size="sm" variant="secondary" onClick={onPlaceFree} className="shrink-0 @max-xl/bed:min-w-11 @max-xl/bed:px-0" title={t("planner.free.place")}>
+                <Plus size={16} aria-hidden="true" />
+                <span className="@max-xl/bed:sr-only">{t("planner.free.place")}</span>
+              </Button>
+            )}
             {/* Narrow card: only ✓, so the hint keeps two lines beside it. */}
             <Button size="sm" onClick={onStopMode} className="shrink-0 @max-xl/bed:min-w-11 @max-xl/bed:px-0" title={t("planner.done")}>
               <Check size={16} aria-hidden="true" />
@@ -312,8 +330,12 @@ export const BedEditor = memo(function BedEditor(props: Props) {
             {message ? <FeedbackText key={message.id} feedback={message} className="min-w-0 flex-1 @max-xl/bed:line-clamp-3 @max-xl/bed:text-xs @xl/bed:line-clamp-2" /> : (
               <>
                 {/* Narrow card: "how to place" is the sheet's or the palette's job ("Antippen, dann Felder im Beet tippen"), so only the inspect half here. */}
+                {free ? (
+                  <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-xs @xl/bed:text-sm" title={t(fine ? "planner.free.inspectHintClick" : "planner.free.inspectHint")}>{t(fine ? "planner.free.inspectHintClick" : "planner.free.inspectHint")}</span>
+                ) : <>
                 <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-xs @xl/bed:hidden">{fine ? t("planner.inspectHintShortClick") : t("planner.inspectHintShort")}</span>
                 <span data-mode-text className="line-clamp-2 min-w-0 flex-1 text-sm @max-xl/bed:hidden" title={fine ? t("planner.inspectHintClick") : t("planner.inspectHint")}>{fine ? t("planner.inspectHintClick") : t("planner.inspectHint")}</span>
+                </>}
               </>
             )}
           </>
@@ -330,7 +352,17 @@ export const BedEditor = memo(function BedEditor(props: Props) {
       >
       {/* Cells scrolled into view (focus) keep clear of the sticky banner and mode bar above (--bed-top-h, measured). */}
       <div className="px-3 py-4 sm:px-4 [&_[data-x]]:scroll-mt-[calc(var(--bed-top-h,9rem)+0.5rem)]">
-        {holdLargeBed ? (
+        {free ? (
+          <FreeBedCanvas
+            bed={bed}
+            plantMap={plantMap}
+            getPlantName={getPlantName}
+            gridCellSizeCm={gridCellSizeCm}
+            mode={mode}
+            selectedKey={selectedKey}
+            onActivate={onActivate}
+          />
+        ) : holdLargeBed ? (
           <div className="flex flex-col items-start gap-3 rounded-lg border border-gray-200 p-4 text-sm text-gray-700 dark:border-white/10 dark:text-gray-300">
             <p>{t("planner.largeBedConfirm", { count: cellCount, cells: formatNumber(cellCount) })}</p>
             <Button variant="secondary" onClick={() => setLargeBedShown(bed.id)}>{t("planner.largeBedShow")}</Button>
@@ -351,7 +383,11 @@ export const BedEditor = memo(function BedEditor(props: Props) {
           />
         )}
 
-        {(mode === "place" || conflicts.length > 0) && (
+        {free && budgetUse >= 0.8 && (
+          <p className="mt-3 text-xs font-medium text-warning">{t("planner.free.budgetUse", { percent: formatPercent(budgetUse, 0) })}</p>
+        )}
+
+        {!free && (mode === "place" || conflicts.length > 0) && (
           <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-400" aria-label={t("planner.legend")}>
             {mode === "place" && (
               <>
@@ -411,12 +447,16 @@ export const BedEditor = memo(function BedEditor(props: Props) {
 
       {bed.cells.length > 0 ? (
         <div className="border-t border-gray-100 px-3 py-4 sm:px-4 dark:border-white/5">
-          <BedStats bed={bed} plantMap={plantMap} gridCellSizeCm={gridCellSizeCm} companionPairs={companionPairs} conflictPairs={conflicts.length} />
+          <BedStats bed={bed} plantMap={plantMap} gridCellSizeCm={gridCellSizeCm} companionPairs={free ? null : companionPairs} conflictPairs={conflicts.length} />
         </div>
-      ) : readOnly ? null : (
+      ) : readOnly || free ? null : (
         <div className="border-t border-gray-100 px-3 py-4 sm:px-4 dark:border-white/5">
           <GuildPicker gardenId={gardenId} bedId={bed.id} bedWidth={bed.width} bedHeight={bed.height} view={planMonth ? bed : undefined} planMonth={planMonth} />
         </div>
+      )}
+      {/* Free beds: always, one row per planting — the reliable way to select a small planting (design §7.3). */}
+      {free && bed.cells.length > 0 && (
+        <BedCropList bed={bed} plantMap={plantMap} getPlantName={getPlantName} onSelectCell={onSelectCell} selectedKey={selectedKey} />
       )}
       {/* Side pane only: on phones the same crops are one tap away in the grid. */}
       {sideBySide && bed.cells.length > 0 && (

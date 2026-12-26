@@ -288,6 +288,17 @@ export function formatDimensions(widthCm: number, heightCm: number, opts: UnitOp
   return `${show(widthCm)} × ${show(heightCm)}\u00a0${unitSymbol(unit, system, intlLocale(opts.locale))}`;
 }
 
+/**
+ * A small rectangle on a free bed in cm (or inches): "120 × 20 cm", "47 × 8 in".
+ * formatDimensions rounds to 0.1 m, too coarse for a 10 cm grid (design plant-counts §7.5).
+ */
+export function formatPlantingSize(widthCm: number, heightCm: number, opts: UnitOptions = {}): string {
+  const unit: MetricUnit = "cm";
+  const system = opts.unitSystem ?? "metric";
+  const show = (cm: number) => formatNumber(toDisplay(unit, cm, system), { locale: opts.locale, maximumFractionDigits: 1 });
+  return `${show(widthCm)} × ${show(heightCm)}\u00a0${unitSymbol(unit, system, intlLocale(opts.locale))}`;
+}
+
 /** Temperature in °C: -1.4 → "−1 °C" (true minus sign), -0.3 → "0 °C". Imperial: "30 °F". */
 export function formatTemperature(celsius: number, opts: UnitOptions = {}): string {
   if (!Number.isFinite(celsius)) return "–";
@@ -436,6 +447,7 @@ export function createFormatter(lang?: string, regional: RegionalOptions = {}) {
     /** wholeFeet: imperial lengths of whole feet in feet ("1 ft", not "12 in"). */
     formatLength: (cm: number, o: { wholeFeet?: boolean } = {}) => formatLength(cm, { ...u, ...o }),
     formatDimensions: (widthCm: number, heightCm: number) => formatDimensions(widthCm, heightCm, u),
+    formatPlantingSize: (widthCm: number, heightCm: number) => formatPlantingSize(widthCm, heightCm, u),
     formatTemperature: (celsius: number) => formatTemperature(celsius, u),
     formatTemperatureDelta: (celsius: number) => formatTemperatureDelta(celsius, u),
     formatSpeed: (kmh: number) => formatSpeed(kmh, u),

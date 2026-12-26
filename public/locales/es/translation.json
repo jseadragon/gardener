@@ -718,7 +718,8 @@
       "newBedCreated": "«{{name}}» creado con la cuadrícula nueva",
       "newBedNotOnMap": "El bancal nuevo aún no está en el mapa: el mapa ha llegado a su límite de tamaño.",
       "failed": "No se pudo cambiar la cuadrícula del bancal.",
-      "undoUsed": "Ya no se puede deshacer: el bancal nuevo ya tiene plantas."
+      "undoUsed": "Ya no se puede deshacer: el bancal nuevo ya tiene plantas.",
+      "freeHint": "Cada cultivo es un rectángulo en una cuadrícula fina, del tamaño de su marco de plantación."
     },
     "squareSize": "Tamaño de casilla",
     "cellSize": "Tamaño de casilla",
@@ -744,7 +745,27 @@
     "cellPlants_one": "{{count}} planta",
     "cellPlants_many": "{{count}} plantas",
     "cellPlants_other": "{{count}} plantas",
-    "perSquareFact": "Por casilla: {{perSquare}}"
+    "perSquareFact": "Por casilla: {{perSquare}}",
+    "freeGrid": "Tamaño de cuadrícula",
+    "freeMeta": "Cuadrícula de {{size}}",
+    "free": {
+      "tooLarge": "Con esta cuadrícula, un bancal libre tiene como máximo {{size}} ({{cells}} casillas).",
+      "tooLargeAction": "Este bancal libre sería demasiado grande. Elige una cuadrícula más gruesa o un tamaño menor.",
+      "budget": "Las notas y los cultivos de este bancal han llegado a su límite de almacenamiento.",
+      "budgetOver": "Guardado, pero este bancal supera su límite de almacenamiento. Acorta las notas o retira cultivos antiguos.",
+      "budgetUse": "Almacenamiento usado: {{percent}}",
+      "place": "Colocar en un hueco libre",
+      "placeHint": "Toca el bancal donde debe ir ({{size}}) o colócalo en un hueco libre.",
+      "placeHintClick": "Haz clic en el bancal donde debe ir ({{size}}) o colócalo en un hueco libre.",
+      "placed": "Colocado: {{plant}} ({{size}})",
+      "noRoom": "No queda ningún hueco libre de {{size}} en este bancal.",
+      "inspectHint": "Toca un cultivo, o elígelo en la lista de abajo, para verlo.",
+      "inspectHintClick": "Haz clic en un cultivo, o elígelo en la lista de abajo, para verlo.",
+      "canvasLabel": "{{name}}, bancal libre, {{size}}",
+      "a11yPlanting_one": "{{plant}}, {{size}}, {{count}} planta",
+      "a11yPlanting_many": "{{plant}}, {{size}}, {{count}} plantas",
+      "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} plantas"
+    }
   },
   "plants": {
     "title": "Plantas",
