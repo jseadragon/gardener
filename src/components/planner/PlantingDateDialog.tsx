@@ -4,6 +4,7 @@ import { Archive, Sprout, TriangleAlert } from "lucide-react";
 import type { Bed, Planting } from "@/types/garden";
 import { occupantsOf } from "@/lib/lifecycle";
 import { isIsoDay } from "@/lib/plantings";
+import { findPlanting } from "@/lib/layers";
 import { cropLabel, usePlantName } from "@/hooks/usePlantName";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -43,7 +44,8 @@ export function PlantingDateDialog({ mode, planting, bed, cellKey, todayIso, onC
   // A crop cannot leave the bed before it went in.
   const minDate = mode === "clear" ? (planting.plantedDate ?? planting.plannedDate) : undefined;
 
-  const occupants = mode === "promote" ? occupantsOf(bed.plantings, keys ?? planting.cells, planting.id) : [];
+  // An intercrop shares its keys on purpose: promoting it clears nothing (design intercropping §4).
+  const occupants = mode === "promote" && findPlanting(bed, planting.id)?.layer !== "intercrop" ? occupantsOf(bed.plantings, keys ?? planting.cells, planting.id) : [];
   const crops = occupants.map((o) => t("planner.life.cropCells", { crop: getPlantName(o.planting.plantId), count: o.keys.length })).join(", ");
 
   const error = !isIsoDay(date)

@@ -154,6 +154,14 @@ export interface Bed {
   layout?: BedLayout;
   /** ISO time of the last setBedGrid: the newer grid wins a merge. Absent = EPOCH. Set ⇒ cellSizeCm set. */
   gridUpdatedAt?: string;
+  /**
+   * Plantings that share ground with the main layer on purpose (intercropping,
+   * docs/design/intercropping.md). Same invariants as `plantings`, except that
+   * their keys may overlap anything; ids are unique across both layers. Never
+   * projected into `cells`. Absent = none (an empty array is never stored).
+   * Read through lib/layers.ts (allPlantings, findPlanting).
+   */
+  intercrops?: Planting[];
 }
 
 export interface Garden {

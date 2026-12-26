@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "@/store";
 import type { Planting } from "@/types/garden";
 import { occupantsOf, promotedKeys } from "@/lib/lifecycle";
+import { findPlanting, layerOf, type Layer } from "@/lib/layers";
 import { toISODate } from "@/lib/format";
 import { useFormat } from "@/hooks/useFormat";
 import { usePlantName } from "@/hooks/usePlantName";
@@ -10,6 +11,31 @@ import { useGuardUndo } from "@/hooks/useUndo";
 import { useToast } from "@/components/ui/Toast";
 
 const storedBed = (gid: string, bedId: string) => useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId);
+
+/** The layer of the bed that holds planting `id` (main when it is not found), and that layer's array. */
+function layerSnapshot(gid: string, bedId: string, id: string): { layer: Layer; before: Planting[] } | null {
+  const bed = storedBed(gid, bedId);
+  if (!bed) return null;
+  const layer = findPlanting(bed, id)?.layer ?? "main";
+  return { layer, before: layerOf(bed, layer) };
+}
+
+/** Whether the layer still is the array captured before the action (nothing changed). */
+function unchanged(gid: string, bedId: string, layer: Layer, before: Planting[]): boolean {
+  const bed = storedBed(gid, bedId);
+  return !bed || layerOf(bed, layer) === before;
+}
+
+/** Puts one layer back (undo); the other layer stays as it is now (design intercropping §4). */
+function restoreLayer(gid: string, bedId: string, layer: Layer, before: Planting[]): void {
+  const store = useStore.getState();
+  if (layer === "main") {
+    store.setBedPlantings(gid, bedId, before);
+    return;
+  }
+  const bed = storedBed(gid, bedId);
+  if (bed) store.setBedPlantings(gid, bedId, bed.plantings, before);
+}
 
 interface Options {
   /** The caller's undo stack (planner); toast undo actions are offered either way. */
@@ -29,9 +55,9 @@ export function usePlantingLifecycle({ pushUndo }: Options = {}) {
   const { toast, confirm } = useToast();
   const guardUndo = useGuardUndo();
 
-  /** Records the undo (stack + toast) for a bed snapshot taken before the change. */
-  const offerUndo = useCallback((gid: string, bedId: string, before: Planting[], label: string, message: string) => {
-    const revert = () => useStore.getState().setBedPlantings(gid, bedId, before);
+  /** Records the undo (stack + toast) for a snapshot of one layer taken before the change. */
+  const offerUndo = useCallback((gid: string, bedId: string, layer: Layer, before: Planting[], label: string, message: string) => {
+    const revert = () => restoreLayer(gid, bedId, layer, before);
     pushUndo?.({ label, undo: revert });
     toast(message, "success", { action: { label: t("common.undo"), onClick: guardUndo(revert) } });
   }, [pushUndo, toast, t, guardUndo]);
@@ -53,7 +79,8 @@ export function usePlantingLifecycle({ pushUndo }: Options = {}) {
     const bed = storedBed(gid, bedId);
     if (!bed) return false;
     const plant = getPlantName(plan.plantId);
-    if (!opts.confirmed) {
+    // An intercrop shares its keys on purpose: promoting it clears nothing, so nothing to ask.
+    if (!opts.confirmed && findPlanting(bed, plan.id)?.layer !== "intercrop") {
       const occupants = occupantsOf(bed.plantings, promotedKeys(plan, opts.keys), plan.id);
       if (occupants.length > 0) {
         const crops = occupants.map((o) => t("planner.life.cropCells", { crop: getPlantName(o.planting.plantId), count: o.keys.length })).join(", ");
@@ -61,24 +88,24 @@ export function usePlantingLifecycle({ pushUndo }: Options = {}) {
         if (!ok) return false;
       }
     }
-    const current = storedBed(gid, bedId);
-    if (!current) return false;
-    const before = current.plantings;
+    const snap = layerSnapshot(gid, bedId, plan.id);
+    if (!snap) return false;
+    const { layer, before } = snap;
     const id = useStore.getState().promotePlanting(gid, bedId, plan.id, opts.date ?? toISODate(), opts.keys);
     if (!id) return false;
-    if (opts.inline) opts.onPromoted?.(() => useStore.getState().setBedPlantings(gid, bedId, before));
-    else offerUndo(gid, bedId, before, "promote", t("planner.life.promoted", { plant }));
+    if (opts.inline) opts.onPromoted?.(() => restoreLayer(gid, bedId, layer, before));
+    else offerUndo(gid, bedId, layer, before, "promote", t("planner.life.promoted", { plant }));
     return true;
   }, [getPlantName, confirm, t, offerUndo]);
 
   /** Clear into history (harvest finished); `keys` clears only those cells. */
   const clear = useCallback((gid: string, bedId: string, planting: Planting, opts: { date?: string; keys?: string[] } = {}) => {
-    const bed = storedBed(gid, bedId);
-    if (!bed) return;
-    const before = bed.plantings;
+    const snap = layerSnapshot(gid, bedId, planting.id);
+    if (!snap) return;
+    const { layer, before } = snap;
     useStore.getState().clearPlanting(gid, bedId, planting.id, opts.date ?? toISODate(), opts.keys);
-    if (storedBed(gid, bedId)?.plantings === before) return;
-    offerUndo(gid, bedId, before, "clear", t("planner.life.cleared", { plant: getPlantName(planting.plantId) }));
+    if (unchanged(gid, bedId, layer, before)) return;
+    offerUndo(gid, bedId, layer, before, "clear", t("planner.life.cleared", { plant: getPlantName(planting.plantId) }));
   }, [offerUndo, t, getPlantName]);
 
   /**
@@ -88,35 +115,36 @@ export function usePlantingLifecycle({ pushUndo }: Options = {}) {
    * stack entry, and the guarded revert is returned. Null when nothing changed.
    */
   const turnIntoPlan = useCallback((gid: string, bedId: string, planting: Planting, opts: { inline?: boolean } = {}): (() => void) | null => {
-    const bed = storedBed(gid, bedId);
-    if (!bed || !planting.plantedDate) return null;
-    const before = bed.plantings;
+    const snap = layerSnapshot(gid, bedId, planting.id);
+    if (!snap || !planting.plantedDate) return null;
+    const { layer, before } = snap;
     useStore.getState().turnIntoPlan(gid, bedId, planting.id);
-    if (storedBed(gid, bedId)?.plantings === before) return null;
-    if (opts.inline) return guardUndo(() => useStore.getState().setBedPlantings(gid, bedId, before));
-    offerUndo(gid, bedId, before, "plan", t("planner.life.turnedIntoPlan", { plant: getPlantName(planting.plantId), date: formatDate(planting.plantedDate, "short") }));
+    if (unchanged(gid, bedId, layer, before)) return null;
+    if (opts.inline) return guardUndo(() => restoreLayer(gid, bedId, layer, before));
+    offerUndo(gid, bedId, layer, before, "plan", t("planner.life.turnedIntoPlan", { plant: getPlantName(planting.plantId), date: formatDate(planting.plantedDate, "short") }));
     return null;
   }, [offerUndo, t, getPlantName, formatDate, guardUndo]);
 
   /** Moves a plan by a week. */
   const postpone = useCallback((gid: string, bedId: string, plan: Planting) => {
-    const bed = storedBed(gid, bedId);
-    if (!bed) return;
-    const before = bed.plantings;
+    const snap = layerSnapshot(gid, bedId, plan.id);
+    if (!snap) return;
+    const { layer, before } = snap;
     useStore.getState().postponePlanting(gid, bedId, plan.id, 7);
-    const moved = storedBed(gid, bedId)?.plantings.find((p) => p.id === plan.id);
+    const after = storedBed(gid, bedId);
+    const moved = after ? findPlanting(after, plan.id)?.planting : undefined;
     if (!moved || moved.plannedDate === plan.plannedDate) return;
-    offerUndo(gid, bedId, before, "postpone", t("planner.plan.postponed", { plant: getPlantName(plan.plantId), date: formatDate(moved.plannedDate!, "short") }));
+    offerUndo(gid, bedId, layer, before, "postpone", t("planner.plan.postponed", { plant: getPlantName(plan.plantId), date: formatDate(moved.plannedDate!, "short") }));
   }, [offerUndo, t, getPlantName, formatDate]);
 
   /** Skips a plan (it stays in history as skipped). */
   const skip = useCallback((gid: string, bedId: string, plan: Planting) => {
-    const bed = storedBed(gid, bedId);
-    if (!bed) return;
-    const before = bed.plantings;
+    const snap = layerSnapshot(gid, bedId, plan.id);
+    if (!snap) return;
+    const { layer, before } = snap;
     useStore.getState().skipPlanting(gid, bedId, plan.id, toISODate());
-    if (storedBed(gid, bedId)?.plantings === before) return;
-    offerUndo(gid, bedId, before, "skip", t("planner.plan.skipped", { plant: getPlantName(plan.plantId) }));
+    if (unchanged(gid, bedId, layer, before)) return;
+    offerUndo(gid, bedId, layer, before, "skip", t("planner.plan.skipped", { plant: getPlantName(plan.plantId) }));
   }, [offerUndo, t, getPlantName]);
 
   return { promote, clear, turnIntoPlan, postpone, skip };

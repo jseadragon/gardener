@@ -11,7 +11,7 @@ import type { Bed, CellKey, CellPlanting, Garden, GrownAs } from "@/types/garden
 import type { Plant } from "@/types/plant";
 import type { UnitSystem } from "@/lib/units";
 import {
-  bedCellCm, bedCellCount, bedLayout, defaultFreePlants, freeBedRefusal, freeProjectionBytes, GRID_LIMITS, plantsInPlanting, SQUARE_FOOT_CM, type FreeBedRefusal,
+  bedCellCm, bedCellCount, bedLayout, defaultFreePlants, freeBedBytes, freeBedRefusal, GRID_LIMITS, plantsInPlanting, SQUARE_FOOT_CM, type FreeBedRefusal,
 } from "@/lib/plantCounts";
 
 /** A free bed's grid in cm: 10 cm to 30.48 cm (design §7.1; 12 in in imperial, 30 cm and a little in metric). */
@@ -273,7 +273,7 @@ export function freeDraftRefusal(
 }
 
 /** Share of the per-bed byte budget a free bed uses, 0..∞ (the editor shows it from 80 %). */
-export function freeBudgetUse(bed: Pick<Bed, "cells" | "layout" | "cellSizeCm">): number {
+export function freeBudgetUse(bed: Pick<Bed, "cells" | "layout" | "cellSizeCm" | "intercrops">): number {
   if (bedLayout(bed) !== "free") return 0;
-  return freeProjectionBytes(bed) / GRID_LIMITS.freeBedBytes;
+  return freeBedBytes(bed) / GRID_LIMITS.freeBedBytes;
 }

@@ -32,7 +32,7 @@ export const GRID_LIMITS = {
   largeBedCells: 10_000,
   /** Cells per free bed (20 m² at 10 cm). */
   freeBedCells: 2_000,
-  /** Stored projection (`bed.cells`) per free bed and for all free beds, in UTF-8 bytes (action time only). */
+  /** Stored projection (`bed.cells`) plus growing and planned intercrops per free bed and for all free beds, in UTF-8 bytes (action time only). */
   freeBedBytes: 256 * 1024,
   freeBedsBytes: 1024 * 1024,
   /** PlantCount.cells: at least the largest key count a planting can have. */
@@ -362,6 +362,25 @@ export function freeProjectionBytes(bed: Pick<Bed, "cells">): number {
   return n;
 }
 
+const intercropBytes = new WeakMap<readonly unknown[], number>();
+
+/**
+ * UTF-8 bytes a free bed counts against its budget (design intercropping §11):
+ * the projection plus the JSON of its growing and planned intercrops, which have
+ * no projection. History is not counted, as for main plantings. Memoised per array.
+ */
+export function freeBedBytes(bed: Pick<Bed, "cells" | "intercrops">): number {
+  const list: unknown = bed.intercrops;
+  if (!Array.isArray(list) || list.length === 0) return freeProjectionBytes(bed);
+  let n = intercropBytes.get(list);
+  if (n === undefined) {
+    const live = list.filter((p) => isRecord(p) && p.status !== "cleared");
+    n = live.length === 0 ? 0 : new TextEncoder().encode(JSON.stringify(live)).length;
+    intercropBytes.set(list, n);
+  }
+  return freeProjectionBytes(bed) + n;
+}
+
 /** Cells of a bed (width × height, non-negative integers). */
 export function bedCellCount(bed: Pick<Bed, "width" | "height">): number {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
@@ -372,7 +391,7 @@ export type FreeBedRefusal = "tooLarge" | "budget";
 
 /**
  * Why the write `before` → `after` of one bed is refused for free beds, or null:
- * a free bed above `freeBedCells`, or a projection that grows past its cap
+ * a free bed above `freeBedCells`, or stored bytes (freeBedBytes) that grow past their cap
  * (per bed or for all free beds in `gardens`, where `before` stands). Writes
  * that do not grow a measure past its cap pass, as for the property map.
  */
@@ -380,7 +399,7 @@ export function freeBedRefusal(before: Bed | undefined, after: Bed, gardens: rea
   if (bedLayout(after) !== "free") return null;
   const wasFree = !!before && bedLayout(before) === "free";
   if (bedCellCount(after) > GRID_LIMITS.freeBedCells && (!wasFree || bedCellCount(after) > bedCellCount(before))) return "tooLarge";
-  const own = (b: Bed | undefined) => (b && bedLayout(b) === "free" ? freeProjectionBytes(b) : 0);
+  const own = (b: Bed | undefined) => (b && bedLayout(b) === "free" ? freeBedBytes(b) : 0);
   const next = own(after);
   const prev = own(before);
   if (next > GRID_LIMITS.freeBedBytes && next > prev) return "budget";

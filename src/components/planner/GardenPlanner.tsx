@@ -32,7 +32,8 @@ import type { Bed, CellPlanting, Garden, SiteBedObject } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { generateShareUrl } from "@/lib/sharing";
-import { importedBedPlantings } from "@/lib/plantings";
+import { importedBedIntercrops, importedBedPlantings } from "@/lib/plantings";
+import { bedIntercrops } from "@/lib/layers";
 import { bedAt, isSkippedPlan, seasonOf, suggestPlannedDate } from "@/lib/occupancy";
 import { historySeasonCount } from "@/lib/lifecycle";
 import { toISODate } from "@/lib/format";
@@ -426,15 +427,16 @@ export function GardenPlanner() {
     const cell = (shownBed ?? bed).cells.find((c) => c.cellX === x && c.cellY === y);
 
     if (mode === "path") {
-      // A path also drops plans from the cell: undo restores this bed's paths and plantings (design §4.5).
+      // A path also drops plans (and intercrop keys) from the cell: undo restores this bed's paths
+      // and both planting layers (design §4.5, intercropping §4).
       const gid = activeGardenId;
       const bedId = bed.id;
-      const before = { paths: bed.paths ?? [], plantings: bed.plantings };
+      const before = { paths: bed.paths ?? [], plantings: bed.plantings, intercrops: bedIntercrops(bed) };
       togglePath(gid, bedId, x, y);
       pushUndo({ label: "path", undo: () => {
         const { updateBed: update, setBedPlantings: setPlantings } = useStore.getState();
         update(gid, bedId, { paths: before.paths });
-        setPlantings(gid, bedId, before.plantings);
+        setPlantings(gid, bedId, before.plantings, before.intercrops);
       } });
       return;
     }
@@ -573,17 +575,19 @@ export function GardenPlanner() {
     if (!activeGardenId) return;
     if (!(await confirm(t("planner.confirmClearBed", { name: bed.name }), { confirmLabel: t("planner.clearBed"), danger: false }))) return;
     const gid = activeGardenId;
+    // Both layers: clearing the bed clears its intercrops too (design intercropping §4).
     const before = bed.plantings;
+    const beforeIc = bedIntercrops(bed);
     // One write; crops entered with a future planting day stay (they offer "turn into plan").
     clearBed(gid, bed.id, toISODate(ctx.today));
     const stored = useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bed.id);
-    if (!stored || stored.plantings === before) {
+    if (!stored || (stored.plantings === before && bedIntercrops(stored) === beforeIc)) {
       // Only crops with a future planting day: nothing cleared, nothing to undo.
       toast(t("planner.nothingCleared"), "info");
       return;
     }
     setInspectKey(null);
-    const revert = () => setBedPlantings(gid, bed.id, before);
+    const revert = () => setBedPlantings(gid, bed.id, before, beforeIc);
     pushUndo({ label: "clear", undo: revert });
     toast(t("planner.bedCleared"), "success", { action: { label: t("common.undo"), onClick: guardUndo(revert) } });
   };
@@ -714,7 +718,11 @@ export function GardenPlanner() {
             const newBed = useStore.getState().gardens.find((sg) => sg.id === id)?.beds.at(-1);
             // Plantings (history and plans included) come along with fresh ids; files without them carry cells only.
             const target = useStore.getState().gardens.find((sg) => sg.id === id);
-            if (newBed && target) useStore.getState().setBedPlantings(id, newBed.id, importedBedPlantings(target, newBed, bed, new Date().toISOString()));
+            if (newBed && target) {
+              const stamp = new Date().toISOString();
+              // Intercrops too (sanitised, fresh ids); a file without them leaves the layer empty.
+              useStore.getState().setBedPlantings(id, newBed.id, importedBedPlantings(target, newBed, bed, stamp), importedBedIntercrops(target, newBed, bed, stamp));
+            }
           }
         }
         toast(t("planner.importDone", { count }), "success");

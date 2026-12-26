@@ -4,7 +4,8 @@ import { normalizeGardens, withPlantings } from "@/lib/plantings";
 import { sanitizeSite, siteByteSize } from "@/lib/site";
 import { useStore } from "@/store";
 import { rng } from "./plantingsFixtures";
-import { freeProjectionBytes, GRID_LIMITS } from "@/lib/plantCounts";
+import { freeBedBytes, freeProjectionBytes, GRID_LIMITS } from "@/lib/plantCounts";
+import { withIntercrops } from "@/lib/layers";
 import { plannedPlantingForecasts } from "@/lib/sufficiency";
 import { bedUseByMonth } from "@/lib/analytics";
 import plantsData from "@/data/plants.json";
@@ -285,6 +286,30 @@ describe("size budget (free beds)", () => {
     expect(size).toBeLessThan(1.75 * 1024 * 1024);
     // The projection is stored whole (§4.1) and each bed stays inside its own budget.
     for (const b of beds) expect(freeProjectionBytes(b)).toBeLessThan(GRID_LIMITS.freeBedBytes);
+    expect(normalizeGardens(gardens, []).gardens).toEqual(gardens);
+  });
+
+  it("the free-bed user plus a full-bed intercrop a year in two beds for ten years stays under 1.9 MB (design intercropping §11)", () => {
+    const gardens = freeBedUser();
+    const keys = Array.from({ length: 720 }, (_, i) => `${i % 60}-${Math.floor(i / 60)}`);
+    gardens[0].beds = gardens[0].beds.map((b, i) => {
+      if (i > 1) return b;
+      const intercrops: Planting[] = [];
+      for (let year = 2017; year <= 2026; year++) {
+        const day = `${year}-05-01`;
+        const p: Planting = { id: `pl-ic-${i}-${year}-0000-0000-000000000000`, plantId: "bean", cells: keys, status: year === 2026 ? "growing" : "cleared", plannedDate: day, plantedDate: day, updatedAt: `${day}T08:00:00.000Z` };
+        if (year < 2026) p.clearedDate = `${year}-09-01`;
+        intercrops.push(p);
+      }
+      return withIntercrops(b, intercrops);
+    });
+    const added = bytes({ gardens }) - bytes({ gardens: freeBedUser() });
+    expect(added).toBeGreaterThan(100 * 1024);
+    expect(added).toBeLessThan(150 * 1024);
+    expect(bytes({ gardens })).toBeLessThan(1.9 * 1024 * 1024);
+    // Only the growing intercrop counts against the bed's budget, and it fits.
+    for (const b of gardens[0].beds) expect(freeBedBytes(b)).toBeLessThan(GRID_LIMITS.freeBedBytes);
+    expect(freeBedBytes(gardens[0].beds[0]) - freeProjectionBytes(gardens[0].beds[0])).toBeLessThan(10 * 1024);
     expect(normalizeGardens(gardens, []).gardens).toEqual(gardens);
   });
 

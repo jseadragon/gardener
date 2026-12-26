@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useStore } from "@/store";
 import { isCurrency, isUnitSystem } from "@/lib/units";
 import { isPlanTaskMode } from "@/store/settingsSlice";
-import { mergeGardenStates, normalizeGardens } from "@/lib/plantings";
+import { dedupeIds, mergeGardenStates, mergePlantings, normalizeGardens } from "@/lib/plantings";
+import { bedIntercrops, withIntercrops } from "@/lib/layers";
 import { plantMapOf } from "@/lib/plantCatalog";
 import type { Plant } from "@/types/plant";
 import { dedupeRunEntries } from "@/lib/waterEntries";
@@ -29,6 +30,11 @@ import type { Garden, SeasonArchive } from "@/types/garden";
  *    modes: a snapshot from an older client carries cells without plantings.
  *  - After a successful pull or push both sides agree on `savedAt`, which is
  *    stored as `lastSyncedAt`.
+ *  - Intercrops (docs/design/intercropping.md §5.2): every snapshot says which
+ *    bed fields its writer knows (`caps`). A snapshot without "intercrops" in
+ *    `caps` comes from an older build, whose merge drops remote intercrops; it is
+ *    never authoritative for them, so adopting it unions them with the local
+ *    ones, and the union is pushed back.
  *
  * Deletions propagate because the server treats each pushed snapshot as
  * authoritative and drops rows the snapshot no longer contains.
@@ -90,13 +96,66 @@ export function canRetryPush(bytes: number, refusedBytes: number | null): boolea
   return refusedBytes === null || bytes < refusedBytes;
 }
 
+/**
+ * What this build's snapshots declare they carry beyond the collections: a writer
+ * without "intercrops" drops remote `Bed.intercrops` in its merges. Older builds
+ * send no `caps` at all (their buildPayload lists only their own keys). Never
+ * persisted, never exported.
+ */
+export const SYNC_CAPS = ["intercrops"] as const;
+
 /** What a push sends (exported for tests). */
 export function buildPayload() {
   const state = useStore.getState() as unknown as Record<string, unknown>;
   const payload: Record<string, unknown> = {};
   for (const key of COLLECTION_KEYS) payload[key] = state[key];
   payload.settings = Object.fromEntries(SETTINGS_KEYS.map((k) => [k, state[k]]));
+  payload.caps = [...SYNC_CAPS];
   return payload;
+}
+
+/**
+ * Whether the snapshot's writer knows intercrops. `caps` comes from the server
+ * and is untrusted: anything but an array that includes "intercrops" counts as an
+ * older writer, which only ever leads to the safe union (exported for tests).
+ */
+export function writerKnowsIntercrops(data: Record<string, unknown>): boolean {
+  return Array.isArray(data.caps) && data.caps.includes("intercrops");
+}
+
+/**
+ * Adopted gardens with the local intercrops unioned in, for a snapshot from an
+ * older writer (design intercropping §5.2): every bed on both sides gets
+ * withIntercrops(bed, mergePlantings(local, remote)) (fitted to the adopted bed,
+ * capped, stray grownAs removed), then dedupeIds over the result. `restored`:
+ * the union added or changed an intercrop. Everything else stays adopted.
+ */
+export function unionIntercrops(adopted: Garden[], local: Garden[]): { gardens: Garden[]; restored: boolean } {
+  const localBeds = new Map<string, Garden["beds"][number]>();
+  for (const g of local) for (const b of g.beds) if (bedIntercrops(b).length > 0) localBeds.set(`${g.id}\u0000${b.id}`, b);
+  if (localBeds.size === 0) return { gardens: adopted, restored: false };
+  let touched = false;
+  const unioned = adopted.map((g) => {
+    let changed = false;
+    const beds = g.beds.map((b) => {
+      const mine = localBeds.get(`${g.id}\u0000${b.id}`);
+      if (!mine) return b;
+      changed = true;
+      return withIntercrops(b, mergePlantings(bedIntercrops(mine), bedIntercrops(b)));
+    });
+    if (!changed) return g;
+    touched = true;
+    return { ...g, beds };
+  });
+  if (!touched) return { gardens: adopted, restored: false };
+  const gardens = dedupeIds(unioned);
+  const before = new Map<string, string>();
+  for (const g of adopted) for (const b of g.beds) before.set(`${g.id}\u0000${b.id}`, JSON.stringify(bedIntercrops(b)));
+  const restored = gardens.some((g) => g.beds.some((b) => {
+    const was = before.get(`${g.id}\u0000${b.id}`);
+    return was !== undefined && was !== JSON.stringify(bedIntercrops(b));
+  }));
+  return { gardens, restored };
 }
 
 type Identified = { id: string };
@@ -106,8 +165,12 @@ function mergeById(local: Identified[], remote: Identified[]): Identified[] {
   return [...local, ...remote.filter((item) => !known.has(item.id))];
 }
 
-/** Exported for tests. */
-export function applySnapshot(data: Record<string, unknown>, mode: "adopt" | "merge") {
+/**
+ * Applies a pulled snapshot (exported for tests). `restored`: an adopt unioned
+ * intercrops the snapshot's older writer had dropped, so this device must push
+ * them back (the caller then does not treat the adopted state as already pushed).
+ */
+export function applySnapshot(data: Record<string, unknown>, mode: "adopt" | "merge"): { restored: boolean } {
   const state = useStore.getState() as unknown as Record<string, unknown>;
   const updates: Record<string, unknown> = {};
 
@@ -125,12 +188,18 @@ export function applySnapshot(data: Record<string, unknown>, mode: "adopt" | "me
   // Gardens and archives together: archives are converted into the gardens' history.
   const remoteGardens = Array.isArray(data.gardens) ? data.gardens : undefined;
   const remoteArchives = Array.isArray(data.seasonArchives) ? data.seasonArchives : undefined;
+  let restored = false;
   if (remoteGardens || remoteArchives) {
     const localGardens = state.gardens as Garden[];
     const localArchives = state.seasonArchives as SeasonArchive[];
     let normalized: { gardens: Garden[]; archives: SeasonArchive[] };
     if (mode === "adopt") {
       normalized = normalizeGardens(remoteGardens ?? localGardens, remoteArchives ?? localArchives);
+      if (remoteGardens && !writerKnowsIntercrops(data)) {
+        const union = unionIntercrops(normalized.gardens, localGardens);
+        normalized = { ...normalized, gardens: union.gardens };
+        restored = union.restored;
+      }
     } else {
       // Gardens on both sides merge per planting (mergeGarden); archives merge
       // by gardenId-season and are mapped into the merged gardens.
@@ -164,6 +233,7 @@ export function applySnapshot(data: Record<string, unknown>, mode: "adopt" | "me
   // Undo snapshots taken before this point would overwrite what just arrived (hooks/useUndo.ts guardUndo).
   updates.syncEpoch = ((state.syncEpoch as number | undefined) ?? 0) + 1;
   useStore.setState(updates);
+  return { restored };
 }
 
 export function useBackendSync() {
@@ -255,9 +325,11 @@ export function useBackendSync() {
         return result;
       }
 
-      applySnapshot(data, "adopt");
+      const { restored } = applySnapshot(data, "adopt");
       setLastSyncedAt(serverSavedAt);
-      lastPushedRef.current = JSON.stringify(buildPayload());
+      // Intercrops an older writer dropped were restored: "" makes the next push go out,
+      // so the server snapshot carries them (and caps) again (design intercropping §5.2).
+      lastPushedRef.current = restored ? "" : JSON.stringify(buildPayload());
       const result = pulled({ kind: "adopted" });
       syncMedia();
       return result;
