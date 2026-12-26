@@ -14,6 +14,7 @@ import { UnitInput } from "@/components/ui/UnitInput";
 import { bedCellCm, defaultSquareCm, GRID_LIMITS, isCellSize, SQUARE_FOOT_CM } from "@/lib/plantCounts";
 import { squarePresetLabel } from "@/lib/format";
 import { defaultFreeCm, FREE_GRID, freeDraftRefusal, isFreeGrid, largestFreeBedM2 } from "@/lib/freeBeds";
+import { allPlantings, bedIntercrops } from "@/lib/layers";
 import { useStore } from "@/store";
 import { useShallow } from "zustand/react/shallow";
 import { bedToDraft, draftCellCm, draftToBed, usableMetres, type BedDraft, type BedReplacement } from "./bedDraft";
@@ -76,7 +77,8 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
   // The draft holds what was typed, in metres (NaN while unreadable); only usable sizes count.
   const widthM = usableMetres(draft.widthM);
   const heightM = usableMetres(draft.heightM);
-  const hasPlantings = (bed?.plantings.length ?? 0) > 0;
+  // Both layers: a bed with only intercrops keeps its grid too (design intercropping §4).
+  const hasPlantings = !!bed && allPlantings(bed).length > 0;
   const keepsOwnSize = isCellSize(bed?.cellSizeCm);
   const cellCm = draftCellCm(draft, bed, gridCellSizeCm);
   const cm = cellCm ?? ownCm;
@@ -93,7 +95,9 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
   // Plans count too: they lose the cells outside the new size (history keeps them).
   const outside = (k: string) => { const [x, y] = k.split("-").map(Number); return x >= cols || y >= rows; };
   const shrinks = bed && !replaces && (cols < bed.width || rows < bed.height)
-    && (bed.cells.some((c) => c.cellX >= cols || c.cellY >= rows) || (bed.plantings ?? []).some((p) => p.status === "planned" && p.cells.some(outside)));
+    && (bed.cells.some((c) => c.cellX >= cols || c.cellY >= rows) || (bed.plantings ?? []).some((p) => p.status === "planned" && p.cells.some(outside))
+      // Intercrops have no projection: growing ones are checked here, like plans.
+      || bedIntercrops(bed).some((p) => p.status !== "cleared" && p.cells.some(outside)));
   // Free beds: the store's cell cap and byte budget, before saving (a replacement starts empty).
   const freeRefusal = free && cellCm !== undefined && !freeRangeBad && widthM > 0 && heightM > 0
     ? freeDraftRefusal(replaces ? undefined : bed, "free", cm, cols, rows, gardens)

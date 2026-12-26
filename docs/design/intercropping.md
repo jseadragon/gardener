@@ -216,7 +216,7 @@ PR 4c renames the two off-glossary de strings to the companion term: `featurePla
 
 | Limit | Value | Why |
 |---|---|---|
-| `intercropsPerBed` | 500 | three sisters in every bed for decades; `capPlantings` drops the oldest history first |
+| `intercropsPerBed` | 500 | three sisters in every bed for decades; sanitising and merges drop the oldest history first (`capPlantings`), while `addIntercrop` refuses at 500 so a user action never deletes history |
 | growing intercrops per key | 3 | three sisters plus one; bounds rendering and the issue index. Action time only (`addIntercrop`, `setPlantingKeys`); a merge may exceed it and nothing is deleted, the badge then shows `+n` |
 | keys | as main plantings | growing/planned inside the bed, history `historyKeys`; free beds 1,024 per planting |
 | sharing link rows `ic` | ≤ 3 × `w` × `h` and ≤ `linkBedCells` | untrusted input |

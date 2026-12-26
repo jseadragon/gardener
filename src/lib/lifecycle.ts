@@ -11,7 +11,7 @@
 import { addDays, format, startOfDay } from "date-fns";
 import type { Bed, CellKey, Garden, Planting, SeasonArchive } from "@/types/garden";
 import type { Plant } from "@/types/plant";
-import { cellKey, isIsoDay, newPlantingId, splitPlanting } from "@/lib/plantings";
+import { bedIntercrops, cellKey, isIsoDay, newPlantingId, splitPlanting } from "@/lib/plantings";
 import { isSkippedPlan, occupancy, plantingSeason, seasonOf, type OccupancyCtx } from "@/lib/occupancy";
 import { harvestStatus, isPerennial } from "@/lib/season";
 import { bedCellCm, bedLayout, DEFAULT_METRIC_GRID_CM, plantingLayout, plantsInPlanting } from "@/lib/plantCounts";
@@ -86,9 +86,13 @@ export function promotedKeys(plan: Planting, keys?: CellKey[]): CellKey[] {
  * only some of their keys are taken), so no cell is claimed twice. An
  * occupant planted after `date` is cleared on its own planting day; one with
  * a planting day after `today` becomes a skipped plan (see cleared()).
+ * `clearOccupants` false (the intercrop layer, whose crops share keys on
+ * purpose, design intercropping §4) leaves every other planting alone.
  * Returns null when there is nothing to promote.
  */
-export function promoteInPlantings(plantings: Planting[], id: string, date: string, keys: CellKey[] | undefined, today: string, now: string): { plantings: Planting[]; promotedId: string } | null {
+export function promoteInPlantings(
+  plantings: Planting[], id: string, date: string, keys: CellKey[] | undefined, today: string, now: string, clearOccupants = true,
+): { plantings: Planting[]; promotedId: string } | null {
   const index = plantings.findIndex((p) => p.id === id && p.status === "planned");
   if (index < 0) return null;
   const take = promotedKeys(plantings[index], keys);
@@ -100,6 +104,7 @@ export function promoteInPlantings(plantings: Planting[], id: string, date: stri
   });
   if (!promoted) return null;
   let out = promoted.plantings;
+  if (!clearOccupants) return { plantings: out, promotedId: promoted.changedId };
   for (const { planting } of occupantsOf(out, take, promoted.changedId)) {
     const at = out.indexOf(planting);
     const r = onKeys(out, at, take, now, (p) => cleared(p, date, today, now));
@@ -217,14 +222,20 @@ export function defaultEndSeasonIds(items: EndSeasonItem[]): string[] {
  * into history on `date`, everything else stays (crops with a future
  * planting day always), and `garden.season` becomes the season after
  * today's (`currentSeason`, seasonOf(today)), never lower than it was, so
- * ending twice does not climb. No archive copy is made (§4.4).
+ * ending twice does not climb. No archive copy is made (§4.4). `clearIds`
+ * may name plantings of either layer (design intercropping §4).
  */
 export function endGardenSeason(garden: Garden, clearIds: Iterable<string>, date: string, today: string, currentSeason: number, now: string): Garden {
   const ids = new Set(clearIds);
   const clears = (p: Planting) => p.status === "growing" && ids.has(p.id) && !isFutureGrowing(p, today);
   const beds = garden.beds.map((b) => {
-    if (!b.plantings.some(clears)) return b;
-    return { ...b, plantings: b.plantings.map((p) => (clears(p) ? cleared(p, date, today, now) : p)) };
+    const intercrops = bedIntercrops(b);
+    const main = b.plantings.some(clears);
+    const ic = intercrops.some(clears);
+    if (!main && !ic) return b;
+    const next: Bed = main ? { ...b, plantings: b.plantings.map((p) => (clears(p) ? cleared(p, date, today, now) : p)) } : { ...b };
+    if (ic) next.intercrops = intercrops.map((p) => (clears(p) ? cleared(p, date, today, now) : p));
+    return next;
   });
   const stored = SEASON_RE.test(garden.season) ? Number(garden.season) : -Infinity;
   const season = String(Math.max(stored, currentSeason + 1));

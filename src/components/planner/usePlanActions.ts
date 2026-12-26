@@ -14,6 +14,7 @@ import { useIssueText } from "@/hooks/useIssueText";
 import { useToast } from "@/components/ui/Toast";
 import type { PlanNextRequest } from "./CellTimeline";
 import { formatAt, isPastMonth } from "./planTime";
+import { bedIntercrops, findPlanting } from "@/lib/layers";
 
 const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
 const storedBed = (gid: string, bedId: string) => useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId);
@@ -159,14 +160,17 @@ export function usePlanActions({ gardenId, openBed, viewMonth, view, ctx, gridCe
     if (!gardenId || !openBed) return;
     const gid = gardenId;
     const bedId = openBed.id;
+    // Both layers: the planting may be an intercrop, whose actions write the intercrop layer.
     const before = openBed.plantings;
+    const beforeIc = bedIntercrops(openBed);
     if (kind === "postpone") postponePlanting(gid, bedId, planting.id, 7);
     else if (kind === "skip") skipPlanting(gid, bedId, planting.id, todayIso);
     else deletePlanting(gid, bedId, planting.id);
-    const revert = () => useStore.getState().setBedPlantings(gid, bedId, before);
+    const revert = () => useStore.getState().setBedPlantings(gid, bedId, before, beforeIc);
     pushUndo({ label: kind, undo: revert });
     const plant = getPlantName(planting.plantId);
-    const moved = storedBed(gid, bedId)?.plantings.find((p) => p.id === planting.id);
+    const after = storedBed(gid, bedId);
+    const moved = after ? findPlanting(after, planting.id)?.planting : undefined;
     const message = kind === "postpone"
       ? t("planner.plan.postponed", { plant, date: formatDate(moved?.plannedDate ?? planting.plannedDate ?? todayIso, "short") })
       : kind === "skip" ? t("planner.plan.skipped", { plant }) : t("planner.plan.deleted", { plant });

@@ -48,6 +48,10 @@ export const LIMITS = {
   /** History may keep keys outside today's bed (it was larger once), but not absurd ones. */
   historyCoord: 1000,
   plantingsPerBed: 5000,
+  /** Bed.intercrops (design intercropping §10): the oldest history goes first. */
+  intercropsPerBed: 500,
+  /** Growing intercrops on one key, checked at action time only (addIntercrop); a merge may exceed it. */
+  intercropsPerKey: 3,
   cellsSig: 16,
   /** Tombstones of deleted plan tasks per planting (Planting.dismissedTasks). */
   dismissedTasks: 64,
@@ -257,6 +261,36 @@ export function withPlantings(bed: Bed, plantings: Planting[]): Bed {
   return { ...bed, plantings: clean, cells, cellsSig: hashCells(cells) };
 }
 
+/** The empty intercrop layer: one frozen array, so "no intercrops" compares equal by identity. */
+const NO_INTERCROPS = Object.freeze([]) as unknown as Planting[];
+
+/** The bed's intercrop layer: `bed.intercrops` when it is an array, else none (lib/layers.ts re-exports it). */
+export function bedIntercrops(bed: Pick<Bed, "intercrops">): Planting[] {
+  return Array.isArray(bed.intercrops) ? bed.intercrops : NO_INTERCROPS;
+}
+
+/**
+ * The bed with this intercrop layer (design intercropping §4): keys of growing
+ * and planned intercrops fitted to the bed (outside or on a path: dropped, with
+ * `stamp` as for fitToBed), stray `grownAs` removed, at most
+ * LIMITS.intercropsPerBed (oldest history first), the field deleted when
+ * nothing is left. Never resolves claims: intercrops may overlap anything.
+ * Never touches `plantings`, `cells` or `cellsSig`. Returns `bed` itself when
+ * nothing changes. Lives here beside withPlantings so the normaliser and the
+ * merge use it without an import cycle; lib/layers.ts re-exports it.
+ */
+export function withIntercrops(bed: Bed, list: Planting[], stamp?: string): Bed {
+  const fitted = capPlantings(withoutStrayGrownAs(fitToBed(bed, list, stamp)), LIMITS.intercropsPerBed);
+  if (fitted.length === 0) {
+    if (!("intercrops" in bed)) return bed;
+    const { intercrops: _i, ...rest } = bed;
+    void _i;
+    return rest;
+  }
+  if (bed.intercrops === list && fitted.length === list.length && fitted.every((p, i) => p === list[i])) return bed;
+  return { ...bed, intercrops: fitted };
+}
+
 /** Drops keys of growing and planned plantings outside the bed or on a path (history keeps them). */
 export function fitToBed(bed: Pick<Bed, "width" | "height" | "paths">, plantings: Planting[], stamp?: string): Planting[] {
   const { width, height } = dims(bed);
@@ -425,17 +459,17 @@ export function sanitizeBedGrid<T extends GridFields>(bed: T): T {
   return out ?? bed;
 }
 
-/** At most LIMITS.plantingsPerBed plantings: the oldest history goes first. */
-function capPlantings(plantings: Planting[]): Planting[] {
-  if (plantings.length <= LIMITS.plantingsPerBed) return plantings;
-  const excess = plantings.length - LIMITS.plantingsPerBed;
+/** At most `limit` plantings (default LIMITS.plantingsPerBed): the oldest history goes first. */
+function capPlantings(plantings: Planting[], limit: number = LIMITS.plantingsPerBed): Planting[] {
+  if (plantings.length <= limit) return plantings;
+  const excess = plantings.length - limit;
   const drop = new Set(
     plantings
       .filter((p) => p.status === "cleared")
       .sort((a, b) => (a.clearedDate ?? "").localeCompare(b.clearedDate ?? ""))
       .slice(0, excess),
   );
-  return plantings.filter((p) => !drop.has(p)).slice(0, LIMITS.plantingsPerBed);
+  return plantings.filter((p) => !drop.has(p)).slice(0, limit);
 }
 
 /**
@@ -452,6 +486,25 @@ export function sanitizePlantings(gardenId: string, bed: Bed): Bed {
   const out: Bed = { ...bed, plantings: capPlantings(plantings) };
   if (!(typeof bed.cellsSig === "string" && bed.cellsSig.length <= LIMITS.cellsSig)) delete out.cellsSig;
   return out;
+}
+
+/**
+ * The bed's intercrops from untrusted input (design intercropping §10), the
+ * bed step of normalizeGardens after the main plantings: not an array → the
+ * field is deleted; each element through sanitizePlanting with the bed's size;
+ * then withIntercrops (keys off paths, at most LIMITS.intercropsPerBed, stray
+ * `grownAs` removed, empty → deleted). Ids that collide with the main layer are
+ * renamed by dedupeIds' second pass. Returns `bed` itself when it has no such field.
+ */
+export function sanitizeIntercrops(gardenId: string, bed: Bed): Bed {
+  if (!("intercrops" in bed)) return bed;
+  const raw: unknown = bed.intercrops;
+  const list = (Array.isArray(raw) ? raw : [])
+    .map((p) => sanitizePlanting(p, gardenId, bed))
+    .filter((p): p is Planting => p !== null);
+  const { intercrops: _i, ...rest } = bed;
+  void _i;
+  return withIntercrops(rest, list);
 }
 
 // --- double claims -------------------------------------------------------------------
@@ -749,25 +802,102 @@ function shapeArchives(archives: unknown): SeasonArchive[] {
   return archives.filter(isRecord).map((a) => ({ ...a, beds: Array.isArray(a.beds) ? a.beds : [] }) as unknown as SeasonArchive);
 }
 
-/** Global id dedupe in array order: later occurrences become `${id}~${bedId}` (then ~2, ~3 …). */
-function dedupeIds(gardens: Garden[]): Garden[] {
+/**
+ * Global planting id dedupe over both layers (design intercropping §3.3):
+ * later occurrences become `${id}~${bedId}` (then ~2, ~3 …). Two passes:
+ *  1. every main layer (`plantings`) in array order, exactly as before
+ *     intercrops existed, so a main id is never renamed because of an intercrop;
+ *  2. every intercrop layer in array order: duplicates of main ids or of each
+ *     other are renamed.
+ * Deterministic. Beds whose `plantings` is not an array and rows that are not
+ * objects are left alone (the normaliser has shaped them; the load-time check
+ * may meet raw data).
+ * `cells` is not re-derived: normalizeGardens reconciles after it, the load-time
+ * check through repairDuplicateIds.
+ */
+export function dedupeIds(gardens: Garden[]): Garden[] {
   const seen = new Set<string>();
-  return gardens.map((g) => ({
+  const unique = (p: Planting, bedId: string): Planting => {
+    if (!isRecord(p)) return p;
+    if (!seen.has(p.id)) { seen.add(p.id); return p; }
+    let base = `${p.id}~${bedId}`;
+    if (base.length > LIMITS.id - 4) base = `pl-d-${h(p.id, bedId)}`;
+    const id = uniqueId(base, seen);
+    seen.add(id);
+    return { ...p, id };
+  };
+  // 1.
+  const main = gardens.map((g) => ({
     ...g,
     beds: g.beds.map((b) => {
-      let changed = false;
-      const plantings = b.plantings.map((p) => {
-        if (!seen.has(p.id)) { seen.add(p.id); return p; }
-        changed = true;
-        let base = `${p.id}~${b.id}`;
-        if (base.length > LIMITS.id - 4) base = `pl-d-${h(p.id, b.id)}`;
-        const id = uniqueId(base, seen);
-        seen.add(id);
-        return { ...p, id };
-      });
-      return changed ? { ...b, plantings } : b;
+      if (!isRecord(b) || !Array.isArray(b.plantings)) return b;
+      const plantings = b.plantings.map((p) => unique(p, b.id));
+      return plantings.some((p, i) => p !== b.plantings[i]) ? { ...b, plantings } : b;
     }),
   }));
+  // 2.
+  return main.map((g) => {
+    let changed = false;
+    const beds = g.beds.map((b) => {
+      const list = isRecord(b) ? bedIntercrops(b) : [];
+      if (list.length === 0) return b;
+      const intercrops = list.map((p) => unique(p, b.id));
+      if (intercrops.every((p, i) => p === list[i])) return b;
+      changed = true;
+      return { ...b, intercrops };
+    });
+    return changed ? { ...g, beds } : g;
+  });
+}
+
+/** Whether a planting id occurs twice in `gardens` (both layers, all gardens); a linear scan of untrusted data. */
+export function hasDuplicatePlantingIds(gardens: unknown): boolean {
+  if (!Array.isArray(gardens)) return false;
+  const seen = new Set<unknown>();
+  for (const g of gardens) {
+    if (!isRecord(g) || !Array.isArray(g.beds)) continue;
+    for (const b of g.beds) {
+      if (!isRecord(b)) continue;
+      for (const layer of [b.plantings, b.intercrops]) {
+        if (!Array.isArray(layer)) continue;
+        for (const p of layer) {
+          if (!isRecord(p)) continue;
+          if (seen.has(p.id)) return true;
+          seen.add(p.id);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The load-time check (design intercropping §5.1): a same-version load is not
+ * normalised, so duplicates an older build made (duplicateBed and
+ * duplicateGarden copy an unknown `intercrops` field with its ids) would reach
+ * plan tasks. Returns the gardens with dedupeIds applied, or null when no id
+ * occurs twice. A bed whose main ids changed gets its projection re-derived when
+ * it was current (an outdated one is left for the normaliser's reconcile).
+ */
+export function repairDuplicateIds(gardens: unknown): Garden[] | null {
+  if (!hasDuplicatePlantingIds(gardens)) return null;
+  // Only gardens with a beds array are deduped; anything else passes through unchanged, in place.
+  const input = gardens as unknown[];
+  const shaped = input.filter((g): g is Garden => isRecord(g) && Array.isArray(g.beds));
+  const fixedOf = new Map(dedupeIds(shaped).map((g, i) => [shaped[i], g]));
+  return input.map((raw) => {
+    const g = fixedOf.get(raw as Garden);
+    if (!g) return raw as Garden;
+    const before = (raw as Garden).beds;
+    if (!g.beds.some((b, bi) => isRecord(b) && b.plantings !== before[bi].plantings)) return g;
+    return {
+      ...g,
+      beds: g.beds.map((b, bi) => {
+        if (!isRecord(b) || b.plantings === before[bi].plantings || !Array.isArray(b.cells)) return b;
+        return typeof b.cellsSig === "string" && hashCells(sanitizeCells(b.cells)) === b.cellsSig ? withPlantings(b, b.plantings) : b;
+      }),
+    };
+  });
 }
 
 /**
@@ -794,8 +924,10 @@ export function stripArchive(archive: SeasonArchive, gardens: Garden[]): SeasonA
  * Normalises gardens and archives from any source (migration, import, sync,
  * templates, restore), §5.1:
  *  1. sanitise the bed's size and grid fields (sanitizeBedGrid), then its
- *     plantings; beds without plantings are grouped from their cells;
- *  2. global id dedupe (repairs older builds' duplicateGarden/duplicateBed);
+ *     plantings; beds without plantings are grouped from their cells; then its
+ *     intercrops (sanitizeIntercrops);
+ *  2. global id dedupe over both layers (dedupeIds; repairs older builds'
+ *     duplicateGarden/duplicateBed);
  *  3. archives without `inHistory` into history, by `archivedAt` ascending;
  *  4. reconcileBed(…, EPOCH) on every bed, including double claims;
  *  5. archives drop the bed copies whose history lives in a bed (stripArchive), unless
@@ -813,9 +945,9 @@ export function normalizeGardens(gardensInput: unknown, archivesInput: unknown, 
     ...g,
     beds: g.beds.map((raw) => {
       const b = sanitizeBedGrid(raw);
-      return Array.isArray((b as { plantings?: unknown }).plantings)
+      return sanitizeIntercrops(g.id, Array.isArray((b as { plantings?: unknown }).plantings)
         ? sanitizePlantings(g.id, b)
-        : withPlantings(b, groupCellsToPlantings(g, b));
+        : withPlantings(b, groupCellsToPlantings(g, b)));
     }),
   }));
   // 2.
@@ -896,9 +1028,26 @@ export function importedBedPlantings(garden: GardenRef, target: Bed, imported: u
   else delete bed.cellsSig;
   if (Array.isArray(src.plantings)) bed = sanitizePlantings(garden.id, bed);
   else delete (bed as { plantings?: unknown }).plantings;
-  const reconciled = reconcileBed(garden, bed, stamp);
-  const ids = new Map(reconciled.plantings.map((p) => [p.id, newPlantingId()]));
-  return reconciled.plantings.map((p) => {
+  return withFreshIds(reconcileBed(garden, bed, stamp).plantings, stamp);
+}
+
+/**
+ * The intercrops of a bed from a planner JSON file (design intercropping §4),
+ * for the freshly created bed `target`: sanitised like any untrusted intercrops
+ * (sanitizeIntercrops: the target's size and paths), then fresh ids with
+ * `successionOf` following them within the layer. Never reconciled: intercrops
+ * have no projection. A file without intercrops gives none.
+ */
+export function importedBedIntercrops(garden: GardenRef, target: Bed, imported: unknown, stamp: string): Planting[] {
+  const src = isRecord(imported) ? imported : {};
+  if (!("intercrops" in src)) return [];
+  return withFreshIds(bedIntercrops(sanitizeIntercrops(garden.id, { ...target, intercrops: src.intercrops } as Bed)), stamp);
+}
+
+/** One layer with fresh ids (`successionOf` follows them, or is dropped) and `updatedAt` at least `stamp`. */
+function withFreshIds(plantings: Planting[], stamp: string): Planting[] {
+  const ids = new Map(plantings.map((p) => [p.id, newPlantingId()]));
+  return plantings.map((p) => {
     const next: Planting = { ...p, id: ids.get(p.id)!, updatedAt: maxStamp(p.updatedAt, stamp) };
     if (p.successionOf !== undefined) {
       const mapped = ids.get(p.successionOf);
@@ -1003,9 +1152,13 @@ function withGrownAs(p: Planting, value: Planting["grownAs"]): Planting {
  *     when the winner has that id (the winner converted it already); otherwise
  *     its keys are converted once by overlap (overlapKeys) and it gets an
  *     explicit count equal to its plant number on the older grid.
+ * Steps 2 and 3 run on each layer with that layer's copies (`mergedIntercrops`
+ * is mergePlantings over both sides' intercrops, design intercropping §5.2).
  * Deterministic: both devices see the same copies and the same winner.
  */
-function mergeBedGrid(local: Bed, remote: Bed, merged: Planting[], gridCellSizeCm: number, plantMap?: ReadonlyMap<string, Plant>): { bed: Bed; plantings: Planting[] } | null {
+function mergeBedGrid(
+  local: Bed, remote: Bed, merged: Planting[], mergedIntercrops: Planting[], gridCellSizeCm: number, plantMap?: ReadonlyMap<string, Plant>,
+): { bed: Bed; plantings: Planting[]; intercrops: Planting[] } | null {
   const localStamp = gridStamp(local);
   const remoteStamp = gridStamp(remote);
   if (localStamp === remoteStamp) return null;
@@ -1023,50 +1176,59 @@ function mergeBedGrid(local: Bed, remote: Bed, merged: Planting[], gridCellSizeC
   const fromCm = bedCellCm(older, gridCellSizeCm);
   const toCm = bedCellCm(winner, gridCellSizeCm);
   const sizeChanged = fromCm !== toCm;
-  if (!layoutChanged && !sizeChanged) return { bed: bed as unknown as Bed, plantings: merged };
+  if (!layoutChanged && !sizeChanged) return { bed: bed as unknown as Bed, plantings: merged, intercrops: mergedIntercrops };
 
-  const winnerById = new Map(winner.plantings.map((p) => [p.id, p]));
-  const olderById = new Map(older.plantings.map((p) => [p.id, p]));
-  // Whether mergePlantings took the older side's copy (same choice, takesRemote).
-  const fromOlder = (id: string): boolean => {
-    const o = olderById.get(id);
-    if (!o) return false;
-    const w = winnerById.get(id);
-    if (!w) return true;
-    return older === remote ? takesRemote(w, o) : !takesRemote(o, w);
-  };
   const olderLayout = bedLayout(older);
-  const plantings = merged.map((p) => {
-    if (!fromOlder(p.id)) return p;
-    const w = winnerById.get(p.id);
-    let next = p;
-    // 2.
-    if (layoutChanged) {
-      if (w) next = withGrownAs(next, w.grownAs);
-      else if (next.status === "cleared" && next.grownAs === undefined) next = { ...next, grownAs: olderLayout };
-    }
-    // 3.
-    if (sizeChanged) {
-      if (w) {
-        next = { ...next, cells: [...w.cells] };
-        if (w.count !== undefined) next.count = w.count;
-        else delete next.count;
-      } else {
-        const keys = overlapKeys(p.cells, fromCm, toCm);
-        const plants = plantsInPlanting(p, plantMap?.get(p.plantId), older, gridCellSizeCm);
-        next = { ...next, cells: keys };
-        if (keys.length > 0) {
-          next.count = {
-            plants: Math.min(LIMITS.countPlants, Math.max(1, plants)),
-            cells: Math.min(LIMITS.countCells, keys.length),
-            plantId: p.plantId,
-          };
+  // One layer: `list` merged from `winnerList` and `olderList` (the same layer of each side).
+  const convert = (list: Planting[], winnerList: Planting[], olderList: Planting[]): Planting[] => {
+    if (list.length === 0) return list;
+    const winnerById = new Map(winnerList.map((p) => [p.id, p]));
+    const olderById = new Map(olderList.map((p) => [p.id, p]));
+    // Whether mergePlantings took the older side's copy (same choice, takesRemote).
+    const fromOlder = (id: string): boolean => {
+      const o = olderById.get(id);
+      if (!o) return false;
+      const w = winnerById.get(id);
+      if (!w) return true;
+      return older === remote ? takesRemote(w, o) : !takesRemote(o, w);
+    };
+    const plantings = list.map((p) => {
+      if (!fromOlder(p.id)) return p;
+      const w = winnerById.get(p.id);
+      let next = p;
+      // 2.
+      if (layoutChanged) {
+        if (w) next = withGrownAs(next, w.grownAs);
+        else if (next.status === "cleared" && next.grownAs === undefined) next = { ...next, grownAs: olderLayout };
+      }
+      // 3.
+      if (sizeChanged) {
+        if (w) {
+          next = { ...next, cells: [...w.cells] };
+          if (w.count !== undefined) next.count = w.count;
+          else delete next.count;
+        } else {
+          const keys = overlapKeys(p.cells, fromCm, toCm);
+          const plants = plantsInPlanting(p, plantMap?.get(p.plantId), older, gridCellSizeCm);
+          next = { ...next, cells: keys };
+          if (keys.length > 0) {
+            next.count = {
+              plants: Math.min(LIMITS.countPlants, Math.max(1, plants)),
+              cells: Math.min(LIMITS.countCells, keys.length),
+              plantId: p.plantId,
+            };
+          }
         }
       }
-    }
-    return next;
-  });
-  return { bed: bed as unknown as Bed, plantings: plantings.filter((p) => p.cells.length > 0) };
+      return next;
+    });
+    return plantings.filter((p) => p.cells.length > 0);
+  };
+  return {
+    bed: bed as unknown as Bed,
+    plantings: convert(merged, winner.plantings, older.plantings),
+    intercrops: convert(mergedIntercrops, bedIntercrops(winner), bedIntercrops(older)),
+  };
 }
 
 /**
@@ -1079,6 +1241,10 @@ function mergeBedGrid(local: Bed, remote: Bed, merged: Planting[], gridCellSizeC
  *  3. plantings of a bed on both sides: mergePlantings (then the grid rule);
  *  4. the bed's size and paths re-filter growing and planned keys (history keeps them);
  *  5. resolveDoubleClaims with the local planting ids preferred, then withPlantings.
+ *     Intercrops of a bed on both sides: mergePlantings as in 3 (the grid rule on
+ *     their own copies), fitted to the merged bed by withIntercrops; never
+ *     claim-resolved (design intercropping §5.2). Older builds keep their local
+ *     copy instead; the adopt union in useBackendSync closes that.
  *  6. the property map: mergeSanitizedSites (per object, newer updatedAt, tombstones,
  *     site tombstone; docs/design/property-map.md §15.2) against the merged beds.
  *     Both sites are taken as sanitised (no re-sanitising); the caller normalises
@@ -1096,10 +1262,12 @@ export function mergeGarden(local: Garden, remote: Garden, now = Date.now(), gri
     const other = remoteBeds.get(bed.id);
     if (!other || !Array.isArray(bed.plantings)) return bed;
     const plantings = mergePlantings(bed.plantings, other.plantings);
-    const grid = mergeBedGrid(bed, other, plantings, gridCellSizeCm, plantMap);
+    const intercrops = mergePlantings(bedIntercrops(bed), bedIntercrops(other));
+    const grid = mergeBedGrid(bed, other, plantings, intercrops, gridCellSizeCm, plantMap);
     const target = grid ? grid.bed : bed;
     const merged = fitToBed(target, grid ? grid.plantings : plantings);
-    return withPlantings(target, resolveDoubleClaims(merged, bed.plantings.map((p) => p.id)));
+    const out = withPlantings(target, resolveDoubleClaims(merged, bed.plantings.map((p) => p.id)));
+    return withIntercrops(out, grid ? grid.intercrops : intercrops);
   });
   const mergedBeds = [...beds, ...remote.beds.filter((b) => !localBedIds.has(b.id))];
   const merged: Garden = { ...local, beds: mergedBeds };

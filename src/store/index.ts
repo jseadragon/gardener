@@ -18,7 +18,7 @@ import { createWaterSlice, type WaterSlice } from "./waterSlice";
 import { createLivestockSlice, type LivestockSlice } from "./livestockSlice";
 import { createPantrySlice, type PantrySlice } from "./pantrySlice";
 import type { Garden, SeasonArchive } from "@/types/garden";
-import { normalizeGardens } from "@/lib/plantings";
+import { normalizeGardens, repairDuplicateIds } from "@/lib/plantings";
 
 /**
  * Persist version. v6: beds carry plantings (lib/plantings.ts), cells are
@@ -150,9 +150,15 @@ export const useStore = create<AppStore>()(
         ) as unknown as AppStore,
       migrate: migratePersistedState,
       // An older saved state without a grid size used the 30 cm default.
-      merge: (persisted, current) => persisted
-        ? { ...current, gridCellSizeCm: DEFAULT_METRIC_GRID_CM, ...persisted as Partial<AppStore> }
-        : current,
+      merge: (persisted, current) => {
+        if (!persisted) return current;
+        const state = { ...current, gridCellSizeCm: DEFAULT_METRIC_GRID_CM, ...persisted as Partial<AppStore> };
+        // A same-version load is not normalised: planting ids an older build duplicated
+        // (it copies intercrops with their ids) are repaired here, before plan tasks run
+        // (docs/design/intercropping.md §5.1). A linear scan when there are none.
+        const repaired = repairDuplicateIds(state.gardens);
+        return repaired ? { ...state, gardens: repaired } : state;
+      },
     }
   )
 );

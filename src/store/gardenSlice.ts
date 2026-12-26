@@ -16,6 +16,7 @@ import { DEFAULT_METRIC_GRID_CM } from "./settingsSlice";
 import { toDate, toISODate } from "@/lib/format";
 import { clampToToday, clearBedPlantings, clearInPlantings, endGardenSeason, promoteInPlantings, turnIntoPlanInPlantings } from "@/lib/lifecycle";
 import { seasonOf } from "@/lib/occupancy";
+import { allPlantings, bedIntercrops, findPlanting, layerOf, refitIntercrops, withIntercrops, withLayer, withLayers } from "@/lib/layers";
 import { AISLE_CM, bedFootprintCm, bedObjectId, clampCoord, cloneSite, exceedsLimits } from "@/lib/site";
 import type { SiteBedObject, SiteLayer } from "@/types/site";
 
@@ -75,7 +76,10 @@ type GridField = "layout" | "cellSizeCm" | "gridUpdatedAt";
 /**
  * Beds keep their plantings (lib/plantings.ts) as the source of truth; every
  * action below writes through withPlantings, so `cells` is always the derived
- * projection and `cellsSig` its signature.
+ * projection and `cellsSig` its signature. Actions on one planting by id find
+ * its layer (lib/layers.ts findPlanting) and run the same rule on it; the
+ * intercrop layer is written through withIntercrops and never claim-resolved
+ * (docs/design/intercropping.md §4).
  */
 export interface GardenSlice {
   gardens: Garden[];
@@ -139,8 +143,12 @@ export interface GardenSlice {
   restoreBed: (gardenId: string, bed: Bed, index: number, placement?: SiteBedObject) => void;
   /** Undo for deleteGarden: puts the garden (same id) back and selects it. */
   restoreGarden: (garden: Garden, index: number) => void;
-  /** Replaces a bed's plantings (undo snapshots); cells are re-derived. */
-  setBedPlantings: (gardenId: string, bedId: string, plantings: Planting[]) => void;
+  /**
+   * Replaces a bed's plantings (undo snapshots, garden files); cells are re-derived.
+   * `intercrops` replaces the intercrop layer too (fitted, never claim-resolved);
+   * undefined leaves it as it is.
+   */
+  setBedPlantings: (gardenId: string, bedId: string, plantings: Planting[], intercrops?: Planting[]) => void;
   /** Replaces a garden by id (garden-level undo snapshots); every bed is re-derived. */
   replaceGarden: (garden: Garden) => void;
   /**
@@ -151,6 +159,15 @@ export interface GardenSlice {
    * Never touches growing plantings, so `cells` stays unchanged.
    */
   addPlanting: (gardenId: string, bedId: string, plan: NewPlan, opts?: { extend?: string }) => string | null;
+  /**
+   * A new intercrop (design intercropping §4): a plan (`plannedDate`) or a growing
+   * crop (NewGrowing, optional `plantedDate`) on the usable keys of `cells`, which may
+   * overlap anything. Returns its id, or null when nothing was written: no usable key,
+   * an invalid crop or day, more than FREE_PLANTING_KEYS keys in a free bed, a key
+   * that would carry more than LIMITS.intercropsPerKey growing intercrops, a full
+   * layer (LIMITS.intercropsPerBed), or the free-bed byte budget.
+   */
+  addIntercrop: (gardenId: string, bedId: string, plan: NewPlan | NewGrowing) => string | null;
   /**
    * Edits a planting's fields; plannedDate only on plans, plantedDate only on growing
    * plantings (the free-bed inspector edits whole plantings). undefined clears
@@ -278,11 +295,12 @@ function copyPlantings(plantings: Planting[], now: string): Planting[] {
   });
 }
 
+/** A copy of a bed: both layers through copyPlantings (fresh ids, no history). */
 function cloneBed(source: Bed, overrides: Partial<Bed>, now: string): Bed {
-  const { plantings, cellsSig: _sig, cells: _cells, ...rest } = source;
-  void _sig; void _cells;
+  const { plantings, cellsSig: _sig, cells: _cells, intercrops: _ic, ...rest } = source;
+  void _sig; void _cells; void _ic;
   const base = { ...JSON.parse(JSON.stringify(rest)), ...overrides, cells: [], plantings: [] } as Bed;
-  return withPlantings(base, copyPlantings(plantings ?? [], now));
+  return withLayers(base, copyPlantings(plantings ?? [], now), copyPlantings(bedIntercrops(source), now));
 }
 
 /** Usable, unique, canonical keys of a bed. */
@@ -410,8 +428,8 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
 
     updateBed: (gardenId, bedId, updates) =>
       updateBedIn(gardenId, bedId, (b, g, now, gardens) => {
-        const { cells, plantings: _p, cellsSig: _s, id: _id, layout: _l, cellSizeCm: _cs, gridUpdatedAt: _gu, ...fields } = updates as Partial<Bed>;
-        void _p; void _s; void _id; void _l; void _cs; void _gu;
+        const { cells, plantings: _p, intercrops: _ic, cellsSig: _s, id: _id, layout: _l, cellSizeCm: _cs, gridUpdatedAt: _gu, ...fields } = updates as Partial<Bed>;
+        void _p; void _ic; void _s; void _id; void _l; void _cs; void _gu;
         const requested: Bed = { ...b, ...fields };
         // Checked before sanitising, which would turn a free bed above its cap into a classic one.
         const refusal = freeBedRefusal(b, requested, gardens);
@@ -419,8 +437,9 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           refuse(refusal);
           return b;
         }
-        const merged = sanitizeBedGrid(requested);
+        const sized = sanitizeBedGrid(requested);
         const resized = "width" in fields || "height" in fields || "paths" in fields;
+        const merged = resized ? refitIntercrops(sized, now) : sized;
         const plantings = resized ? fitToBed(merged, b.plantings, now) : b.plantings;
         // The projection's budget is checked by updateBedIn.
         return "cells" in updates ? handOverCells(g, { ...merged, plantings }, cells, now) : withPlantings(merged, plantings);
@@ -438,7 +457,7 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         const oldCm = bedCellCm(b, get().gridCellSizeCm ?? DEFAULT_METRIC_GRID_CM);
         const oldLayout = bedLayout(b);
         const sizeChanges = size !== oldCm;
-        if (sizeChanges && b.plantings.length > 0) {
+        if (sizeChanges && allPlantings(b).length > 0) {
           result = "sizeLocked";
           return b;
         }
@@ -450,6 +469,7 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         if (grid.layout === "grid") delete next.layout;
         else next.layout = grid.layout;
         let plantings = b.plantings;
+        let intercrops = bedIntercrops(b);
         if (sizeChanges) {
           // An empty bed: the size follows the metres, paths by the centre rule (no widening).
           const width = metresToCells(grid.widthM, size);
@@ -458,16 +478,18 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         } else if (oldLayout !== grid.layout) {
           // History keeps the old layout's plant numbers and areas; updatedAt stays, so the
           // stamp never wins over a concurrent edit on another device (§3.6).
-          plantings = plantings.map((p) => (p.status === "cleared" && p.grownAs === undefined ? { ...p, grownAs: oldLayout } : p));
+          const stamp = (p: Planting) => (p.status === "cleared" && p.grownAs === undefined ? { ...p, grownAs: oldLayout } : p);
+          plantings = plantings.map(stamp);
+          intercrops = intercrops.map(stamp);
         }
         // Checked before sanitising, which would turn a free bed above its cap into a classic one.
-        const refusal = freeBedRefusal(b, withPlantings(next, plantings), gardens);
+        const refusal = freeBedRefusal(b, withLayers(next, plantings, intercrops), gardens);
         if (refusal) {
           result = refusal;
           return b;
         }
         result = "ok";
-        return withPlantings(sanitizeBedGrid(next), plantings);
+        return withLayers(sanitizeBedGrid(next), plantings, intercrops);
       });
       return result;
     },
@@ -580,8 +602,8 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           return withPlantings({ ...b, paths: Array.from(paths) }, b.plantings);
         }
         paths.add(key);
-        // A path removes the crop on this cell, and plans for it.
-        return withPlantings({ ...b, paths: Array.from(paths) }, withoutKey(b.plantings, key, now, ["growing", "planned"]));
+        // A path removes the crop on this cell, and plans for it (intercrops too).
+        return refitIntercrops(withPlantings({ ...b, paths: Array.from(paths) }, withoutKey(b.plantings, key, now, ["growing", "planned"])), now);
       }),
 
     duplicateGarden: (gardenId, opts) => {
@@ -700,8 +722,8 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
       }),
 
     // Undo snapshots: never refused, only a warning over the free-bed budget (§4.2).
-    setBedPlantings: (gardenId, bedId, plantings) => {
-      updateBedIn(gardenId, bedId, (b) => withPlantings(b, resolveDoubleClaims(fitToBed(b, plantings))), "warn");
+    setBedPlantings: (gardenId, bedId, plantings, intercrops) => {
+      updateBedIn(gardenId, bedId, (b) => withLayers(b, resolveDoubleClaims(fitToBed(b, plantings)), intercrops), "warn");
     },
 
     addPlanting: (gardenId, bedId, plan, opts) => {
@@ -733,11 +755,50 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
       return created;
     },
 
+    addIntercrop: (gardenId, bedId, plan) => {
+      let created: string | null = null;
+      const wrote = updateBedIn(gardenId, bedId, (b, g, now) => {
+        if (typeof plan.plantId !== "string" || !plan.plantId || plan.plantId.length > LIMITS.plantId) return b;
+        const planned = "plannedDate" in plan;
+        const day = planned ? plan.plannedDate : plan.plantedDate;
+        if (planned ? !isIsoDay(day) : day !== undefined && !isIsoDay(day)) return b;
+        const keys = planKeys(b, plan.cells ?? []);
+        if (keys.length === 0 || (bedLayout(b) === "free" && keys.length > FREE_PLANTING_KEYS)) return b;
+        const layer = bedIntercrops(b);
+        if (layer.length >= LIMITS.intercropsPerBed) return b;
+        if (!planned) {
+          // At most LIMITS.intercropsPerKey growing intercrops on one key (action time only, §10).
+          const onKey = new Map<string, number>();
+          for (const p of layer) if (p.status === "growing") for (const k of p.cells) onKey.set(k, (onKey.get(k) ?? 0) + 1);
+          if (keys.some((k) => (onKey.get(k) ?? 0) >= LIMITS.intercropsPerKey)) return b;
+        }
+        let p: Planting;
+        if (planned) {
+          const np = plan as NewPlan;
+          p = { id: newPlantingId(), plantId: np.plantId, cells: keys, status: "planned", plannedDate: np.plannedDate, updatedAt: now };
+          const variety = clip(np.variety, LIMITS.variety);
+          if (variety) p.variety = variety;
+          const notes = clip(np.notes, LIMITS.notes);
+          if (notes) p.notes = notes;
+          if (np.method === "direct" || np.method === "transplant") p.method = np.method;
+          // A predecessor within the intercrop layer only (successionOf stays within its layer).
+          if (np.successionOf && layer.some((o) => o.id === np.successionOf)) p.successionOf = np.successionOf;
+        } else {
+          p = newGrowing(day ? { plantId: plan.plantId, plantedDate: day } : { plantId: plan.plantId }, keys, g.season, now);
+        }
+        created = p.id;
+        return withIntercrops(b, [...layer, p]);
+      });
+      return wrote ? created : null;
+    },
+
     updatePlanting: (gardenId, bedId, id, updates) => {
       updateBedIn(gardenId, bedId, (b, g, now) => {
-        const index = b.plantings.findIndex((p) => p.id === id);
-        if (index < 0) return b;
-        const next: Planting = { ...b.plantings[index], updatedAt: now };
+        const layer = findPlanting(b, id)?.layer;
+        if (!layer) return b;
+        const list = layerOf(b, layer);
+        const index = list.findIndex((p) => p.id === id);
+        const next: Planting = { ...list[index], updatedAt: now };
         if ("variety" in updates) {
           const v = clip(updates.variety, LIMITS.variety);
           if (v) next.variety = v; else delete next.variety;
@@ -765,9 +826,9 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           const plant = plantMapOf(state.customPlants ?? []).get(next.plantId);
           edited = withCount(edited, updates.count ?? null, plant, b, state.gridCellSizeCm ?? DEFAULT_METRIC_GRID_CM);
         }
-        const plantings = [...b.plantings];
+        const plantings = [...list];
         plantings[index] = edited;
-        return withPlantings(b, plantings);
+        return withLayer(b, layer, plantings);
       });
     },
 
@@ -796,9 +857,12 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
 
     deletePlanting: (gardenId, bedId, id) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {
-        const gone = b.plantings.find((p) => p.id === id);
-        if (!gone) return b;
-        const plantings = b.plantings
+        const layer = findPlanting(b, id)?.layer;
+        if (!layer) return b;
+        const list = layerOf(b, layer);
+        const gone = list.find((p) => p.id === id)!;
+        // Successors within the same layer take over its predecessor.
+        const plantings = list
           .filter((p) => p !== gone)
           .map((p) => {
             if (p.successionOf !== id) return p;
@@ -807,26 +871,28 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
             else delete next.successionOf;
             return next;
           });
-        return withPlantings(b, plantings);
+        return withLayer(b, layer, plantings);
       }),
 
     postponePlanting: (gardenId, bedId, id, days = 7) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {
-        const plan = b.plantings.find((p) => p.id === id && p.status === "planned");
+        const found = findPlanting(b, id);
+        const plan = found?.planting.status === "planned" ? found.planting : undefined;
         const day = plan?.plannedDate ? toDate(plan.plannedDate) : null;
-        if (!plan || !day || !Number.isFinite(days)) return b;
+        if (!found || !plan || !day || !Number.isFinite(days)) return b;
         const plannedDate = format(addDays(day, Math.round(days)), "yyyy-MM-dd");
-        return withPlantings(b, b.plantings.map((p) => (p === plan ? { ...p, plannedDate, updatedAt: now } : p)));
+        return withLayer(b, found.layer, layerOf(b, found.layer).map((p) => (p === plan ? { ...p, plannedDate, updatedAt: now } : p)));
       }),
 
     skipPlanting: (gardenId, bedId, id, date) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {
-        const plan = b.plantings.find((p) => p.id === id && p.status === "planned");
-        if (!plan) return b;
+        const found = findPlanting(b, id);
+        if (!found || found.planting.status !== "planned") return b;
+        const plan = found.planting;
         const clearedDate = isIsoDay(date) ? date : toISODate();
         const skipped: Planting = { ...plan, status: "cleared", clearedDate, updatedAt: now };
         delete skipped.plantedDate;
-        return withPlantings(b, b.plantings.map((p) => (p === plan ? skipped : p)));
+        return withLayer(b, found.layer, layerOf(b, found.layer).map((p) => (p === plan ? skipped : p)));
       }, "warn"),
 
     setPlanTasksDismissed: (entries, dismissed) =>
@@ -848,7 +914,7 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
             const wanted = byBed.get(`${g.id}\u0000${b.id}`);
             if (!wanted) return b;
             let bedChanged = false;
-            const plantings = b.plantings.map((p) => {
+            const tombstone = (p: Planting): Planting => {
               const suffixes = wanted.get(p.id);
               if (!suffixes) return p;
               const list = p.dismissedTasks ?? [];
@@ -860,10 +926,12 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
               const next: Planting = { ...p, updatedAt: now };
               if (updated.length > 0) next.dismissedTasks = updated; else delete next.dismissedTasks;
               return next;
-            });
+            };
+            const plantings = b.plantings.map(tombstone);
+            const intercrops = bedIntercrops(b).map(tombstone);
             if (!bedChanged) return b;
             gardenChanged = true;
-            return withPlantings(b, plantings);
+            return withLayers(b, plantings, "intercrops" in b ? intercrops : undefined);
           });
           if (!gardenChanged) return g;
           changed = true;
@@ -876,10 +944,14 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
       let promoted: string | null = null;
       updateBedIn(gardenId, bedId, (b, _g, now) => {
         const today = toISODate();
-        const r = promoteInPlantings(b.plantings, id, clampToToday(date, today), keys ? planKeys(b, keys) : undefined, today, now);
+        // An intercrop shares its keys on purpose: nothing is cleared for it, no claim resolved.
+        const layer = findPlanting(b, id)?.layer;
+        if (!layer) return b;
+        const main = layer === "main";
+        const r = promoteInPlantings(layerOf(b, layer), id, clampToToday(date, today), keys ? planKeys(b, keys) : undefined, today, now, main);
         if (!r) return b;
         promoted = r.promotedId;
-        return withPlantings(b, resolveDoubleClaims(r.plantings));
+        return main ? withPlantings(b, resolveDoubleClaims(r.plantings)) : withIntercrops(b, r.plantings);
       }, "warn");
       return promoted;
     },
@@ -887,21 +959,27 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
     clearPlanting: (gardenId, bedId, id, date, keys) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {
         const today = toISODate();
-        const plantings = clearInPlantings(b.plantings, id, clampToToday(date, today), keys ? planKeys(b, keys) : undefined, today, now);
-        return plantings ? withPlantings(b, plantings) : b;
+        const layer = findPlanting(b, id)?.layer;
+        if (!layer) return b;
+        const plantings = clearInPlantings(layerOf(b, layer), id, clampToToday(date, today), keys ? planKeys(b, keys) : undefined, today, now);
+        return plantings ? withLayer(b, layer, plantings) : b;
       }, "warn"),
 
     clearBed: (gardenId, bedId, date) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {
         const today = toISODate();
-        const plantings = clearBedPlantings(b.plantings, clampToToday(date, today), today, now);
-        return plantings ? withPlantings(b, plantings) : b;
+        const day = clampToToday(date, today);
+        const plantings = clearBedPlantings(b.plantings, day, today, now);
+        const intercrops = clearBedPlantings(bedIntercrops(b), day, today, now);
+        if (!plantings && !intercrops) return b;
+        return withLayers(b, plantings ?? b.plantings, intercrops ?? undefined);
       }, "warn"),
 
     turnIntoPlan: (gardenId, bedId, id) =>
       updateBedIn(gardenId, bedId, (b, _g, now) => {
-        const plantings = turnIntoPlanInPlantings(b.plantings, id, toISODate(), now);
-        return plantings ? withPlantings(b, plantings) : b;
+        const layer = findPlanting(b, id)?.layer;
+        const plantings = layer ? turnIntoPlanInPlantings(layerOf(b, layer), id, toISODate(), now) : null;
+        return layer && plantings ? withLayer(b, layer, plantings) : b;
       }, "warn"),
 
     endSeason: (gardenId, clearIds, date) =>
