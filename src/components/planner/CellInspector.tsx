@@ -95,10 +95,10 @@ function PlanInspector({ bed, cellX, cellY, cell, plant, timeline, frostProtecti
           </summary>
           <div className="border-t border-gray-200 p-3 dark:border-white/10">
             <PlantInfoPanel
-            plant={plant}
-            frostProtectionWeeks={frostProtectionWeeks}
-            squareSizeCm={bed.layout === "squares" && gridCellSizeCm !== undefined ? bedCellCm(bed, gridCellSizeCm) : undefined}
-          />
+              plant={plant}
+              frostProtectionWeeks={frostProtectionWeeks}
+              squareSizeCm={bed.layout === "squares" && gridCellSizeCm !== undefined ? bedCellCm(bed, gridCellSizeCm) : undefined}
+            />
           </div>
         </details>
       )}

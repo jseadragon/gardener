@@ -36,7 +36,7 @@ export const BedStats = memo(function BedStats({ bed, plantMap, gridCellSizeCm, 
 
   const items = [
     { label: t("bedStats.occupancy"), value: formatPercent(stats.occupancy) },
-    { label: t(stats.plants === null ? "bedStats.species" : "bedStats.plantTotal"), value: formatNumber(stats.plants ?? stats.species) },
+    { label: t(stats.plants === null ? "bedStats.species" : "bedStats.plantTotal"), value: stats.plants === null ? String(stats.species) : formatNumber(stats.plants) },
     { label: t("bedStats.forecast"), value: `~${formatWeight(stats.yieldGrams)}` },
     {
       label: t("bedStats.neighbours"),
