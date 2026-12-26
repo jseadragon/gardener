@@ -497,6 +497,7 @@
     "confirmDeleteBed": "Ta bort ”{{name}}” och alla plantor i bädden?",
     "confirmDeleteBedHistory_one": "Ta bort ”{{name}}” och alla plantor i bädden? Historiken från {{count}} säsong tas också bort.",
     "confirmDeleteBedHistory_other": "Ta bort ”{{name}}” och alla plantor i bädden? Historiken från {{count}} säsonger tas också bort.",
+    "confirmDeleteBedReplaced": "Växtföljdstipsen för ”{{name}}” förlorar den också.",
     "confirmClearBed": "Avsluta alla odlingar i ”{{name}}”? De sparas i bäddens historik, och planerna finns kvar.",
     "autoFillDescription": "Fyller de lediga rutorna i ”{{name}}” med lämpliga växter.",
     "autoFillApply": "Fyll bädden",
@@ -533,7 +534,8 @@
       "pair": "{{plant}} ({{season}}) efter {{other}} ({{otherSeason}})",
       "single": "{{plant}} ({{season}})",
       "perennialNote": "Fleråriga grödor står kvar; växtföljden gäller för övriga grödor.",
-      "alreadyHappened": "Har redan skett – tänk på det inför nästa säsong."
+      "alreadyHappened": "Har redan skett – tänk på det inför nästa säsong.",
+      "continues": "Fortsätter växtföljden för <bed>{{name}}</bed>"
     },
     "families": {
       "solanaceae": "Potatisväxter",
@@ -677,7 +679,7 @@
       "free": "Fri",
       "squaresHint": "Kvadratodling: varje ruta rymmer flera plantor av samma gröda.",
       "ownSize": "Den här bädden behåller sin egen rutstorlek; värdet i inställningarna gäller inte längre för den.",
-      "sizeLocked": "Bäddar med plantor eller historik behåller sin rutstorlek. En ny bädd börjar utan historik och utan växtföljdstips.",
+      "sizeLocked": "Bäddar med plantor eller historik behåller sin rutstorlek. En ny bädd börjar utan egen historik; dess växtföljdstips räknar fortfarande med det som växte i den gamla bädden.",
       "newBed": "Skapa en ny bädd med det här rutnätet",
       "newBedName": "{{name}} (nytt rutnät)",
       "newBedPlace": "Använd den gamla bäddens plats på kartan",
@@ -685,7 +687,7 @@
       "oldBedRename": "Den gamla bäddens namn",
       "oldBedHint": "Den gamla bädden behåller sina plantor och sin historik. Tar du bort den senare försvinner även historiken.",
       "newBedTitle": "Ny bädd med det här rutnätet",
-      "newBedText": "”{{name}}” skapas tom med det nya rutnätet. Plantorna stannar i den gamla bädden; flytta växande grödor för hand om du vill.",
+      "newBedText": "”{{name}}” skapas tom med det nya rutnätet. Plantorna stannar i den gamla bädden; flytta växande grödor för hand om du vill. Den nya bäddens växtföljdstips räknar fortfarande med det som växte i den gamla bädden.",
       "newBedConfirm": "Skapa bädd",
       "newBedCreated": "”{{name}}” skapad med det nya rutnätet",
       "newBedNotOnMap": "Den nya bädden är inte på kartan än: kartan har nått sin storleksgräns.",

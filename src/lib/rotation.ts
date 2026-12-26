@@ -9,6 +9,7 @@ import type { Bed, Garden, Planting } from "@/types/garden";
 import { familyOf, rotationGroups, type PlantFamily } from "@/data/plantFamilies";
 import { isPerennial } from "@/lib/season";
 import { layeredPlantings } from "@/lib/layers";
+import { rotationPredecessors } from "@/lib/bedReplaces";
 import {
   bedIssues,
   bedRotates,
@@ -62,6 +63,8 @@ export interface BedRotation {
   conflicts: RotationConflict[];
   /** Feeder group recommended next season: the one after this season's (or last season's) group; -1 = no advice. */
   recommended: number;
+  /** The bed this one replaces and whose rotation it continues (Bed.replaces), when it still exists. */
+  continues: Bed | null;
 }
 
 function familiesOf(rows: Planting[], ctx: OccupancyCtx, season: number): SeasonFamilies {
@@ -82,13 +85,21 @@ function familiesOf(rows: Planting[], ctx: OccupancyCtx, season: number): Season
  * intercropping §7): an intercrop is a predecessor and is checked itself. The status comes from the
  * rotation* issues of this and next season's crops (cleared ones of this
  * season included), computed by bedIssues.
+ *
+ * `beds` (the bed's garden) lets a bed made with "Create a new bed with this
+ * grid" continue the rotation of the beds it replaces (Bed.replaces, design
+ * plant-counts Q9): their plantings count for the seasons, the perennials and
+ * the bed-level rotation rules, as if they had grown in this bed. Without
+ * `beds`, or for a bed without the link, only the bed's own plantings count.
  */
-export function bedRotation(bed: Bed, ctx: OccupancyCtx): BedRotation {
+export function bedRotation(bed: Bed, ctx: OccupancyCtx, beds?: readonly Bed[]): BedRotation {
   const current = seasonOf(ctx.today, ctx.locationLat);
+  const history = beds ? rotationPredecessors(bed, beds) : [];
+  const sources = history.length > 0 ? [bed, ...history] : [bed];
   const bySeason = new Map<number, Planting[]>();
   const seasonById = new Map<string, number>();
   const byId = new Map<string, Planting>();
-  for (const { planting: p } of layeredPlantings(bed)) {
+  for (const { planting: p } of sources.flatMap((b) => layeredPlantings(b))) {
     byId.set(p.id, p);
     if (isSkippedPlan(p)) continue;
     const s = plantingSeason(p, ctx);
@@ -105,11 +116,11 @@ export function bedRotation(bed: Bed, ctx: OccupancyCtx): BedRotation {
   // Pots and windowsills do not rotate: the soil is renewed. Perennials are
   // exempt per planting (occupancy.ts), so a bed with asparagus still checks its annuals.
   const fixed: BedRotation["fixed"] = bedRotates(bed) ? null : "container";
-  const hasPerennials = layeredPlantings(bed).some(({ planting: p }) => {
+  const hasPerennials = sources.some((b) => layeredPlantings(b).some(({ planting: p }) => {
     if (p.status === "cleared") return false;
     const plant = ctx.plantMap.get(p.plantId);
     return !!plant && isPerennial(plant);
-  });
+  }));
 
   const conflicts: RotationConflict[] = [];
   if (!fixed) {
@@ -118,7 +129,7 @@ export function bedRotation(bed: Bed, ctx: OccupancyCtx): BedRotation {
       return s === current || s === current + 1;
     };
     const seen = new Map<string, RotationConflict>();
-    for (const [id, issues] of bedIssues(bed, ctx, ahead)) {
+    for (const [id, issues] of bedIssues(bed, ctx, ahead, history)) {
       const p = byId.get(id)!;
       const season = seasonById.get(id)!;
       for (const issue of issues) {
@@ -145,12 +156,16 @@ export function bedRotation(bed: Bed, ctx: OccupancyCtx): BedRotation {
     ? "exempt"
     : conflicts.some((c) => c.issue.severity === "warning") ? "conflict" : conflicts.length > 0 ? "advice" : "onTrack";
   const base = now.group >= 0 ? now.group : now.families.length === 0 ? last.group : -1;
-  return { bed, last, current: now, next, fixed, hasPerennials, status, conflicts, recommended: base >= 0 ? (base + 1) % rotationGroups.length : -1 };
+  return {
+    bed, last, current: now, next, fixed, hasPerennials, status, conflicts,
+    recommended: base >= 0 ? (base + 1) % rotationGroups.length : -1,
+    continues: history[0] ?? null,
+  };
 }
 
-/** Beds with a crop last, this or next season, in the garden's order. */
+/** Beds with a crop last, this or next season (the beds they replace included), in the garden's order. */
 export function gardenRotation(garden: Garden, ctx: OccupancyCtx): BedRotation[] {
   return garden.beds
-    .map((bed) => bedRotation(bed, ctx))
+    .map((bed) => bedRotation(bed, ctx, garden.beds))
     .filter((r) => r.last.families.length + r.current.families.length + r.next.families.length > 0);
 }

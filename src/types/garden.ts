@@ -162,6 +162,13 @@ export interface Bed {
    * Read through lib/layers.ts (allPlantings, findPlanting).
    */
   intercrops?: Planting[];
+  /**
+   * Id of the bed in the same garden this bed replaces ("Create a new bed with
+   * this grid", design plant-counts §3.6, Q9). Read only by the crop rotation
+   * checks (lib/bedReplaces.ts rotationPredecessors); a bed that no longer
+   * exists is ignored. Absent = a bed of its own.
+   */
+  replaces?: string;
 }
 
 export interface Garden {

@@ -257,6 +257,28 @@ describe("BedDialog: layout and square size", () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ cellSizeCm: 30 }), { oldName: `Square bed (until ${new Date().getFullYear()})`, usePlace: true });
   });
 
+  it("Bed.replaces: the hints say the rotation carries over; a replacing bed's dialog names the bed it continues", async () => {
+    const bed = squareBed([growing("c", ["0-0"])]);
+    seed([bed]);
+    const first = open({ bed });
+    await userEvent.click(first.dialog.getByRole("radio", { name: /^30\scm$/ }));
+    expect(first.dialog.getByText(/its rotation hints still count what grew in the old bed/)).toBeInTheDocument();
+    await userEvent.click(first.dialog.getByRole("button", { name: "Create a new bed with this grid" }));
+    expect(within(screen.getByRole("dialog")).getByText(/rotation hints still count what grew in the old bed/)).toBeInTheDocument();
+    cleanup();
+
+    const replacing = squareBed([], { id: "b2", name: "Square bed (new grid)", replaces: "b1" });
+    seed([bed, replacing]);
+    const second = open({ bed: replacing });
+    expect(second.dialog.getByText((_, el) => el?.tagName === "P" && el.textContent === "Continues the rotation of Square bed")).toBeInTheDocument();
+    cleanup();
+    // The old bed itself, and a link to a bed that is gone, show nothing.
+    seed([bed, { ...replacing, replaces: "gone" }]);
+    expect(open({ bed }).dialog.queryByText(/Continues the rotation/)).toBeNull();
+    cleanup();
+    expect(open({ bed: { ...replacing, replaces: "gone" } }).dialog.queryByText(/Continues the rotation/)).toBeNull();
+  });
+
   it("a bed with plantings switched to another layout at the same size saves normally; an empty bed may change its size", async () => {
     const classic = withPlantings({ id: "b2", name: "Classic", x: 0, y: 0, width: 4, height: 8, environmentType: "outdoor_bed", cells: [], plantings: [] }, [growing("c", ["0-0"])]);
     seed([classic]);
@@ -328,6 +350,19 @@ describe("useBedSave", () => {
     const after = useStore.getState().gardens[0];
     expect(after.beds.map((b) => b.name)).toEqual(["Square bed"]);
     expect(after.site!.objects).toEqual([{ ...oldPlace, updatedAt: expect.any(String) }]);
+  });
+
+  it("replace: the new bed replaces the old one for the rotation (Bed.replaces); other saves set no link", () => {
+    const bed = squareBed([growing("c", ["0-0"])]);
+    seed([bed]);
+    const { save } = hook();
+    const r = save(draft(), bed, { oldName: "Square bed", usePlace: false });
+    if (r.kind !== "replaced") throw new Error(r.kind);
+    expect(storedBed(r.bedId).replaces).toBe("b1");
+    expect(storedBed("b1")).not.toHaveProperty("replaces");
+    const created = save(draft({ name: "Fresh" }), undefined);
+    if (created.kind !== "created") throw new Error(created.kind);
+    expect(storedBed(created.bedId)).not.toHaveProperty("replaces");
   });
 
   it("the undo does nothing once the new bed has crops", () => {

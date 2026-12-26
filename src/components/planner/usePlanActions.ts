@@ -15,9 +15,12 @@ import { useToast } from "@/components/ui/Toast";
 import type { PlanNextRequest } from "./CellTimeline";
 import { formatAt, isPastMonth } from "./planTime";
 import { bedIntercrops, findPlanting } from "@/lib/layers";
+import { rotationPredecessors } from "@/lib/bedReplaces";
 
 const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
 const storedBed = (gid: string, bedId: string) => useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId);
+/** The beds a stored bed replaces, for the rotation warnings (Bed.replaces). */
+const storedHistory = (gid: string, bed: Bed) => rotationPredecessors(bed, useStore.getState().gardens.find((g) => g.id === gid)?.beds ?? []);
 
 interface Args {
   gardenId: string | null;
@@ -110,7 +113,7 @@ export function usePlanActions({ gardenId, openBed, viewMonth, view, ctx, gridCe
     const stored = storedBed(gid, bedId);
     const planting = stored?.plantings.find((p) => p.id === id);
     const warnings = stored && planting
-      ? plantingIssues(stored, planting, ctx).filter((i) => i.severity === "warning" && (!i.cells || i.cells.includes(key)))
+      ? plantingIssues(stored, planting, ctx, undefined, storedHistory(gid, stored)).filter((i) => i.severity === "warning" && (!i.cells || i.cells.includes(key)))
       : [];
     const neighbour = result.issues.find((i) => i.type === "antagonist" && i.messageKey === "validation.antagonistDirect");
     const warning = warnings[0] ? issueText(warnings[0]) : neighbour ? t(neighbour.messageKey, resolveParams(neighbour.messageParams)) : null;

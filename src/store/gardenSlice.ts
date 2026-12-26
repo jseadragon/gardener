@@ -98,7 +98,7 @@ export interface GardenSlice {
    * Width and height are capped (sanitizeBedGrid); a free bed resized past its cell cap
    * or byte budget stays unchanged.
    */
-  updateBed: (gardenId: string, bedId: string, updates: Partial<Omit<Bed, "id" | "plantings" | "cellsSig" | GridField>>) => void;
+  updateBed: (gardenId: string, bedId: string, updates: Partial<Omit<Bed, "id" | "plantings" | "cellsSig" | "replaces" | GridField>>) => void;
   /**
    * Changes a bed's layout and cell size (design plant-counts §3.6):
    *  - a new effective cell size only on a bed without any planting ("sizeLocked"
@@ -328,8 +328,9 @@ function copyPlantings(plantings: Planting[], now: string): Planting[] {
 
 /** A copy of a bed: both layers through copyPlantings (fresh ids, no history). */
 function cloneBed(source: Bed, overrides: Partial<Bed>, now: string): Bed {
-  const { plantings, cellsSig: _sig, cells: _cells, intercrops: _ic, ...rest } = source;
-  void _sig; void _cells; void _ic;
+  // A copy replaces nothing (duplicateGarden maps the links onto its own copies).
+  const { plantings, cellsSig: _sig, cells: _cells, intercrops: _ic, replaces: _r, ...rest } = source;
+  void _sig; void _cells; void _ic; void _r;
   const base = { ...JSON.parse(JSON.stringify(rest)), ...overrides, cells: [], plantings: [] } as Bed;
   return withLayers(base, copyPlantings(plantings ?? [], now), copyPlantings(bedIntercrops(source), now));
 }
@@ -463,8 +464,9 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
 
     updateBed: (gardenId, bedId, updates) =>
       updateBedIn(gardenId, bedId, (b, g, now, gardens) => {
-        const { cells, plantings: _p, intercrops: _ic, cellsSig: _s, id: _id, layout: _l, cellSizeCm: _cs, gridUpdatedAt: _gu, ...fields } = updates as Partial<Bed>;
-        void _p; void _ic; void _s; void _id; void _l; void _cs; void _gu;
+        // `replaces` is set once, by addBed ("Create a new bed with this grid", plant-counts Q9).
+        const { cells, plantings: _p, intercrops: _ic, cellsSig: _s, id: _id, layout: _l, cellSizeCm: _cs, gridUpdatedAt: _gu, replaces: _r, ...fields } = updates as Partial<Bed>;
+        void _p; void _ic; void _s; void _id; void _l; void _cs; void _gu; void _r;
         const requested: Bed = { ...b, ...fields };
         // Checked before sanitising, which would turn a free bed above its cap into a classic one.
         const refusal = freeBedRefusal(b, requested, gardens);
@@ -665,6 +667,11 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           createdAt: now,
           updatedAt: now,
         };
+        // Rotation links (Bed.replaces) point at the copies of their beds.
+        source.beds.forEach((b, i) => {
+          const to = b.replaces !== undefined ? bedIdMap.get(b.replaces) : undefined;
+          if (to !== undefined && to !== clone.beds[i].id) clone.beds[i].replaces = to;
+        });
         // Free beds: each copy is checked against its own budget and, with the copies before
         // it, against the budget of all free beds (design plant-counts §4.2).
         const checked: Garden[] = [...state.gardens, { ...clone, beds: [] }];

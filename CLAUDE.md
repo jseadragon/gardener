@@ -116,7 +116,10 @@ backend/           Express + SQLite (Docker only): snapshot sync, /api/media
   `grownAs`. Read them only through `lib/plantCounts.ts` (`bedCellCm`,
   `plantsInPlanting`, `plantingAreaM2`, `plantsOnRows`); only `setBedGrid`
   changes grid fields (addBed and merges carry them, sanitised by
-  `sanitizeBedGrid`). Classic beds give the old numbers. Design:
+  `sanitizeBedGrid`). Classic beds give the old numbers. `Bed.replaces`
+  (set only by "Create a new bed with this grid") is read only by the
+  rotation checks: pass `rotationPredecessors(bed, garden.beds)` to
+  `bedIssues`/`plantingIssues`/`bedRotation`. Design:
   `docs/design/plant-counts-and-free-beds.md`.
 - **Bottom nav:** 5-tab mobile bar (sm:hidden), sidebar for full navigation
 - **Sidebar groups:** 5 groups (Planning, Fieldwork, Livestock, Records, Analysis)

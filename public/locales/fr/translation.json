@@ -517,6 +517,7 @@
     "confirmDeleteBedHistory_one": "Supprimer « {{name}} » avec toutes ses plantes ? Son historique de {{count}} saison est aussi supprimé.",
     "confirmDeleteBedHistory_many": "Supprimer « {{name}} » avec toutes ses plantes ? Son historique de {{count}} saisons est aussi supprimé.",
     "confirmDeleteBedHistory_other": "Supprimer « {{name}} » avec toutes ses plantes ? Son historique de {{count}} saisons est aussi supprimé.",
+    "confirmDeleteBedReplaced": "Les conseils de rotation de « {{name}} » le perdent aussi.",
     "confirmClearBed": "Retirer toutes les cultures de « {{name}} » ? Elles restent dans l'historique de la planche, et les plans aussi.",
     "autoFillDescription": "Remplit les cases libres de « {{name}} » avec des plantes adaptées.",
     "autoFillApply": "Remplir la planche",
@@ -553,7 +554,8 @@
       "pair": "{{plant}} ({{season}}) après {{other}} ({{otherSeason}})",
       "single": "{{plant}} ({{season}})",
       "perennialNote": "Les cultures vivaces restent en place ; la rotation s’applique aux autres cultures.",
-      "alreadyHappened": "Déjà passé – à garder en tête pour la saison prochaine."
+      "alreadyHappened": "Déjà passé – à garder en tête pour la saison prochaine.",
+      "continues": "Poursuit la rotation de <bed>{{name}}</bed>"
     },
     "families": {
       "solanaceae": "Solanacées",
@@ -705,7 +707,7 @@
       "free": "Libre",
       "squaresHint": "Potager en carrés : chaque case accueille plusieurs plants d’une même culture.",
       "ownSize": "Cette planche garde sa propre taille de case ; la valeur des Paramètres ne s’y applique plus.",
-      "sizeLocked": "Les planches avec des cultures ou un historique gardent leur taille de case. Une nouvelle planche démarre sans historique ni conseils de rotation.",
+      "sizeLocked": "Les planches avec des cultures ou un historique gardent leur taille de case. Une nouvelle planche démarre sans historique propre ; ses conseils de rotation tiennent toujours compte de ce qui a poussé dans l’ancienne planche.",
       "newBed": "Créer une nouvelle planche avec cette grille",
       "newBedName": "{{name}} (nouvelle grille)",
       "newBedPlace": "Reprendre l’emplacement de l’ancienne planche sur la carte",
@@ -713,7 +715,7 @@
       "oldBedRename": "Nom de l’ancienne planche",
       "oldBedHint": "L’ancienne planche garde ses cultures et son historique. La supprimer plus tard supprime aussi cet historique.",
       "newBedTitle": "Nouvelle planche avec cette grille",
-      "newBedText": "« {{name}} » est créée vide avec la nouvelle grille. Les cultures restent dans l’ancienne planche ; déplacez à la main celles en cours si vous le souhaitez.",
+      "newBedText": "« {{name}} » est créée vide avec la nouvelle grille. Les cultures restent dans l’ancienne planche ; déplacez à la main celles en cours si vous le souhaitez. Les conseils de rotation de la nouvelle planche tiennent toujours compte de ce qui a poussé dans l’ancienne.",
       "newBedConfirm": "Créer la planche",
       "newBedCreated": "« {{name}} » créée avec la nouvelle grille",
       "newBedNotOnMap": "La nouvelle planche n’est pas encore sur la carte : la carte a atteint sa taille maximale.",
