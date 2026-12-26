@@ -16,7 +16,7 @@ import { useFormat } from "@/hooks/useFormat";
 import { useUndo } from "@/hooks/useUndo";
 import { useOccupancyCtx } from "@/hooks/useOccupancyCtx";
 import { useOpenAddOnNavigate } from "@/hooks/useOpenAddOnNavigate";
-import { usePlantingLifecycle } from "@/hooks/usePlantingLifecycle";
+import { restoreLayer, usePlantingLifecycle } from "@/hooks/usePlantingLifecycle";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { Modal } from "@/components/ui/Modal";
@@ -42,7 +42,10 @@ import { getGardenSowingAgenda, getPlantableNow } from "@/lib/advisor";
 import { usePointerFine } from "./usePointerFine";
 import { validatePlacement, analyzeNeighbours, getCellConflicts, getPlacementHints } from "@/lib/placementValidation";
 import { bedCellCm, bedLayout, plantsInBed, plantsOnRows } from "@/lib/plantCounts";
-import { bedFreeRoom, dropCell, findFreeSpot, rectKeys, stationRect, takenKeys } from "@/lib/freeBeds";
+import { bedFreeRoom, dropCell, findFreeSpot, freeConflictPartners, freeNeighbours, rectKeys, stationRect, takenKeys, type FreePlanting } from "@/lib/freeBeds";
+import type { CellConflict, ConflictPair } from "@/lib/placementValidation";
+import type { FreeEditResult } from "./FreeBedCanvas";
+import { FreePlantingEditor } from "./FreePlantingEditor";
 import { usePlantingSize } from "./usePlantingSize";
 import { recommendBedPlanting, getRecommendedPlants, type PlantingStrategy, type PlantingDirection } from "@/lib/bedRecommendation";
 import { CropRotation } from "./CropRotation";
@@ -87,7 +90,7 @@ export function GardenPlanner() {
     gardens, storedActiveGardenId, addGarden, setActiveGarden, updateBed, deleteBed, deleteGarden,
     setCell, updateCell, removeCell, togglePath, seasonArchives, gridCellSizeCm, lastFrostDate,
     duplicateGarden, duplicateBed, restoreBed, restoreGarden, setBedPlantings, clearBed, endSeason, replaceGarden, canCloneSite,
-    placePlanting, addPlanting, updatePlanting, deletePlanting,
+    placePlanting, addPlanting, updatePlanting, deletePlanting, setPlantingKeys, splitPlantingIntoRects,
   } = useStore(useShallow((s) => ({
     gardens: s.gardens, storedActiveGardenId: s.activeGardenId, addGarden: s.addGarden, setActiveGarden: s.setActiveGarden,
     updateBed: s.updateBed, deleteBed: s.deleteBed, deleteGarden: s.deleteGarden, setCell: s.setCell,
@@ -97,6 +100,7 @@ export function GardenPlanner() {
     setBedPlantings: s.setBedPlantings, clearBed: s.clearBed, endSeason: s.endSeason, replaceGarden: s.replaceGarden,
     canCloneSite: s.canCloneSite,
     placePlanting: s.placePlanting, addPlanting: s.addPlanting, updatePlanting: s.updatePlanting, deletePlanting: s.deletePlanting,
+    setPlantingKeys: s.setPlantingKeys, splitPlantingIntoRects: s.splitPlantingIntoRects,
   })));
   const plants = usePlants();
   const plantMap = usePlantMap();
@@ -276,13 +280,34 @@ export function GardenPlanner() {
 
   // --- Analysis of the shown bed --------------------------------------------
   const frostWeeks = openBed ? getFrostProtectionWeeks(openBed) : 0;
-  // Free beds: the per-cell neighbour analysis is meaningless at 10 cm; the per-planting one comes with the editor (3b).
+  // Free beds: per planting, by the distance between their rectangles in cm (design plant-counts §5);
+  // the per-cell analysis is meaningless at 10 cm.
   const openFree = !!openBed && bedLayout(openBed) === "free";
-  const analysis = useMemo(
-    () => (shownBed && !openFree ? analyzeNeighbours(shownBed, plantMap) : { conflicts: [], companionPairs: 0 }),
-    [shownBed, openFree, plantMap],
+  const freeAnalysis = useMemo(
+    () => (shownBed && openFree ? freeNeighbours(shownBed.cells, plantMap, bedCellCm(shownBed, gridCellSizeCm)) : null),
+    [shownBed, openFree, plantMap, gridCellSizeCm],
   );
-  const conflictMap = useMemo(() => getCellConflicts(analysis.conflicts), [analysis]);
+  const freePartners = useMemo(() => (freeAnalysis ? freeConflictPartners(freeAnalysis.conflicts) : undefined), [freeAnalysis]);
+  const analysis = useMemo((): { conflicts: ConflictPair[]; companionPairs: number } => {
+    if (freeAnalysis) {
+      // One pair per two plantings, at their anchors: the conflict list selects the first.
+      return {
+        conflicts: freeAnalysis.conflicts.map((c) => ({ a: { x: c.a.x, y: c.a.y, plantId: c.a.plantId }, b: { x: c.b.x, y: c.b.y, plantId: c.b.plantId } })),
+        companionPairs: freeAnalysis.companionPairs,
+      };
+    }
+    return shownBed ? analyzeNeighbours(shownBed, plantMap) : { conflicts: [], companionPairs: 0 };
+  }, [freeAnalysis, shownBed, plantMap]);
+  const conflictMap = useMemo(() => {
+    if (!freeAnalysis || !shownBed || !freePartners) return getCellConflicts(analysis.conflicts);
+    // Free beds: every key of a planting carries its partners, so the inspector finds them from any key.
+    const map = new Map<string, CellConflict>();
+    for (const c of shownBed.cells) {
+      const partners = c.plantingId !== undefined ? freePartners.get(c.plantingId) : undefined;
+      if (partners) map.set(`${c.cellX}-${c.cellY}`, { sides: [], diagonal: false, partners });
+    }
+    return map;
+  }, [freeAnalysis, freePartners, shownBed, analysis]);
   const hints = useMemo(
     () => (shownBed && placingPlant && !openFree ? getPlacementHints(placingPlant.id, shownBed, plantMap) : undefined),
     [shownBed, placingPlant, openFree, plantMap],
@@ -388,6 +413,45 @@ export function GardenPlanner() {
     setFeedback(t("planner.free.placed", { plant: getPlantName(plantId), size: sizeText }), "info");
     return true;
   }, [activeGardenId, pastView, gridCellSizeCm, plantMap, formatPlantingSize, viewMonth, view, openBed?.id, ctx, addPlanting, placePlanting, pushUndo, setFeedback, t, getPlantName]);
+
+  /**
+   * The free-bed editor (design plant-counts §7.3): a planting moved, resized or rotated
+   * to `keys`. One undo step per edit; the selection follows the planting.
+   */
+  const editFree = useCallback((plantingId: string, keys: string[]): FreeEditResult => {
+    if (!activeGardenId || !openBed || pastView) return { ok: false, refusal: "invalid" };
+    const gid = activeGardenId;
+    const bedId = openBed.id;
+    const before = openBed.plantings;
+    const result = setPlantingKeys(gid, bedId, plantingId, keys);
+    if (result === "unchanged") return { ok: true };
+    if (result !== "ok") return { ok: false, refusal: result === "invalid" ? "taken" : result };
+    // Undo puts the planting back and, with it, the inspector on the cell it had.
+    const inspectedBefore = inspectKey;
+    pushUndo({
+      label: "edit",
+      undo: () => {
+        restoreLayer(gid, bedId, "main", before);
+        setInspectKey(inspectedBefore);
+      },
+    });
+    const stored = useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId)?.plantings.find((p) => p.id === plantingId);
+    if (stored && inspectKey !== null) setInspectKey(stored.cells[0]);
+    return { ok: true };
+  }, [activeGardenId, openBed, pastView, setPlantingKeys, pushUndo, inspectKey]);
+
+  const splitFree = useCallback((plantingId: string) => {
+    if (!activeGardenId || !openBed) return;
+    const gid = activeGardenId;
+    const bedId = openBed.id;
+    const before = openBed.plantings;
+    const ids = splitPlantingIntoRects(gid, bedId, plantingId);
+    if (!ids) return;
+    pushUndo({ label: "split", undo: () => restoreLayer(gid, bedId, "main", before) });
+    const first = useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId)?.plantings.find((p) => p.id === ids[0]);
+    if (first) setInspectKey(first.cells[0]);
+    setFeedback(t("planner.free.splitDone", { count: ids.length }), "info");
+  }, [activeGardenId, openBed, splitPlantingIntoRects, pushUndo, setFeedback, t]);
 
   const { planAt, planNext, offerPlanAfter, changePlan } = usePlanActions({
     gardenId: activeGardenId, openBed, viewMonth, view, ctx, gridCellSizeCm, placingPlantId: placingPlant?.id ?? null,
@@ -655,6 +719,19 @@ export function GardenPlanner() {
     });
   }, [activeGardenId, openBed, removeCell, deletePlanting, toast, t, getPlantName, setInspectKey, guardUndo]);
 
+  /** Delete on a selected free-bed planting (design plant-counts §7.4): removed at once, with an undo toast. */
+  const removeFree = useCallback((g: FreePlanting) => {
+    if (!activeGardenId || !openBed || g.plantingId === undefined || pastView) return;
+    const gid = activeGardenId;
+    const bedId = openBed.id;
+    const before = openBed.plantings;
+    deletePlanting(gid, bedId, g.plantingId);
+    setInspectKey(null);
+    toast(t("planner.plantRemoved", { name: getPlantName(g.plantId) }), "success", {
+      action: { label: t("common.undo"), onClick: guardUndo(() => restoreLayer(gid, bedId, "main", before)) },
+    });
+  }, [activeGardenId, openBed, pastView, deletePlanting, toast, t, getPlantName, guardUndo]);
+
   const handleAutoFill = (strategy: PlantingStrategy, direction: PlantingDirection) => {
     const bed = autoFillBedId ? findBed(autoFillBedId) : undefined;
     setAutoFillBedId(null);
@@ -850,7 +927,10 @@ export function GardenPlanner() {
     const active = document.activeElement;
     if (active && active !== document.body) return;
     const [x, y] = prev.split("-");
-    document.querySelector<HTMLElement>(`[data-bed-grid] [data-x="${x}"][data-y="${y}"]`)?.focus();
+    // A free bed has no element per cell: its tab stop takes the focus, or the canvas once it is empty.
+    (document.querySelector<HTMLElement>(`[data-bed-grid] [data-x="${x}"][data-y="${y}"]`)
+      ?? document.querySelector<HTMLElement>('[data-free-bed] [data-planting-key][tabindex="0"]')
+      ?? document.querySelector<HTMLElement>("[data-free-bed] svg"))?.focus();
   }, [openInspectKey, timelineFocus]);
   const seasons = useMemo(() => gardenSeasons(activeGarden, ctx), [activeGarden, ctx]);
   // The print view shows the viewed month (design §2.3).
@@ -895,6 +975,23 @@ export function GardenPlanner() {
         .map((part) => part.replace(/ /g, " "))
         .join(" · ")
     : t("planner.subtitle");
+
+  // Free beds: position, size and plants of the inspected planting, while it can be edited (growing now, a plan in a coming month).
+  const freePlanting = openFree && inspectedPlanting && !pastView
+    && (viewMonth ? inspectedPlanting.status !== "cleared" : inspectedPlanting.status === "growing") ? inspectedPlanting : undefined;
+  const freePlant = freePlanting ? plantMap.get(freePlanting.plantId) : undefined;
+  const freeEditor = freePlanting && freePlant && openBed && shownBed && activeGardenId ? (
+    <FreePlantingEditor
+      key={freePlanting.id}
+      gardenId={activeGardenId}
+      bed={openBed}
+      shownBed={shownBed}
+      planting={freePlanting}
+      plant={freePlant}
+      onKeys={(keys) => editFree(freePlanting.id, keys)}
+      onSplit={() => splitFree(freePlanting.id)}
+    />
+  ) : undefined;
 
   const paletteOrInspector = (variant: "desktop" | "sheet") =>
     inspecting && openBed && activeGardenId && inspectKey && inspectedPos && icHost ? (
@@ -972,6 +1069,7 @@ export function GardenPlanner() {
           }
         }}
         hideHeader={variant === "sheet"}
+        freeEditor={freeEditor}
         compact={variant === "sheet" && !sheetFull}
         onExpand={() => { setSheetFull(true); if (inspectKey) setRevealKey(`${inspectKey}-${Date.now()}`); }}
         intercrops={openFree ? undefined : (
@@ -1116,6 +1214,10 @@ export function GardenPlanner() {
                   setSheetOpen(true);
                   revealCell(x, y);
                 }}
+                onEditFree={openFree && !pastView ? (g, keys) => (g.plantingId !== undefined ? editFree(g.plantingId, keys) : { ok: false, refusal: "invalid" }) : undefined}
+                onRemoveFree={openFree && !pastView ? removeFree : undefined}
+                onDeselect={() => setInspectKey(null)}
+                freeConflicts={freePartners}
               />
               <aside className="sticky top-4 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xs md:block dark:border-white/10 dark:bg-gray-900">
                 {paletteOrInspector("desktop")}

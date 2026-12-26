@@ -54,7 +54,7 @@ describe("sharing links: intercrops (ic)", () => {
     expect(ic.some((r) => r[2] === "squash" || r[2] === "pea")).toBe(false);
     // The main layer exports exactly as before.
     expect(t.beds[0].cells).toHaveLength(9);
-    expect(t.beds[0].cells.every((r) => r[2] === "corn")).toBe(true);
+    expect(t.beds[0].cells!.every((r) => r[2] === "corn")).toBe(true);
   });
 
   it("a bed without intercrops has no ic field (links stay as before); free beds leave theirs to stage 4d", () => {

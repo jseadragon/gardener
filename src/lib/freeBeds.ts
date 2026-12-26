@@ -13,6 +13,7 @@ import type { UnitSystem } from "@/lib/units";
 import {
   bedCellCm, bedCellCount, bedLayout, defaultFreePlants, freeBedBytes, freeBedRefusal, GRID_LIMITS, plantsInPlanting, SQUARE_FOOT_CM, type FreeBedRefusal,
 } from "@/lib/plantCounts";
+import { DIRECT_CM } from "@/lib/placementValidation";
 
 /** A free bed's grid in cm: 10 cm to 30.48 cm (design §7.1; 12 in in imperial, 30 cm and a little in metric). */
 export const FREE_GRID = { min: 10, max: SQUARE_FOOT_CM } as const;
@@ -276,4 +277,273 @@ export function freeDraftRefusal(
 export function freeBudgetUse(bed: Pick<Bed, "cells" | "layout" | "cellSizeCm" | "intercrops">): number {
   if (bedLayout(bed) !== "free") return 0;
   return freeBedBytes(bed) / GRID_LIMITS.freeBedBytes;
+}
+
+// --- the editor (stage 3b, design §7.3, §7.4) -----------------------------------------------
+
+/** An edge of a planting's rectangle: what a resize handle drags. */
+export type FreeEdge = "left" | "right" | "top" | "bottom";
+
+/** Why an edit of a free-bed planting did not happen. */
+export type FreeEditRefusal = "taken" | "bounds" | "cap" | "budget" | "tooLarge" | "invalid";
+
+function parseXY(k: CellKey): [number, number] {
+  const i = k.indexOf("-");
+  return [Number(k.slice(0, i)), Number(k.slice(i + 1))];
+}
+
+/** The keys' bounding rectangle, or null for no keys. */
+export function boundingRect(keys: readonly CellKey[]): Rect | null {
+  if (keys.length === 0) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const k of keys) {
+    const [x, y] = parseXY(k);
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/** The planting's keys form one rectangle (only then can it be resized or rotated). */
+export function isRectangle(keys: readonly CellKey[]): boolean {
+  return mergeRects(keys).length === 1;
+}
+
+/** The keys moved by (dx, dy) cells. */
+export function shiftKeys(keys: readonly CellKey[], dx: number, dy: number): CellKey[] {
+  return keys.map((k) => {
+    const [x, y] = parseXY(k);
+    return `${x + dx}-${y + dy}`;
+  });
+}
+
+/**
+ * Why a rectangle cannot hold the planting, or null when it can (the inspector's
+ * fields, rotate): inside the bed, on no path or other planting (`taken`, without
+ * the planting's own keys), at most FREE_PLANTING_KEYS keys.
+ */
+export function rectRefusal(bed: Pick<Bed, "width" | "height">, taken: ReadonlySet<CellKey>, r: Rect): "invalid" | "bounds" | "cap" | "taken" | null {
+  if (![r.x, r.y, r.w, r.h].every(Number.isInteger) || r.w < 1 || r.h < 1) return "invalid";
+  if (r.x < 0 || r.y < 0 || r.x + r.w > bed.width || r.y + r.h > bed.height) return "bounds";
+  if (r.w * r.h > FREE_PLANTING_KEYS) return "cap";
+  return fitsAt(taken, r.x, r.y, r.w, r.h) ? null : "taken";
+}
+
+/**
+ * Why the keys moved by (dx, dy) cells do not fit, or null when they do: every key
+ * inside the bed and on no path or other planting (`taken`, without the planting's
+ * own keys). A jump straight to the target (the inspector's position fields).
+ */
+export function shiftRefusal(
+  bed: Pick<Bed, "width" | "height">,
+  taken: ReadonlySet<CellKey>,
+  keys: readonly CellKey[],
+  dx: number,
+  dy: number,
+): "taken" | "bounds" | null {
+  for (const k of keys) {
+    const [kx, ky] = parseXY(k);
+    const ax = kx + dx;
+    const ay = ky + dy;
+    if (ax < 0 || ay < 0 || ax >= bed.width || ay >= bed.height) return "bounds";
+    if (taken.has(`${ax}-${ay}`)) return "taken";
+  }
+  return null;
+}
+
+/**
+ * How far a planting moves towards (dx, dy) cells (drag, arrow keys): one cell at a
+ * time, first along x, then along y, stopping at the bed's edge or the first
+ * neighbour (design §7.3: "the move stops at the neighbour"). Works for plantings
+ * of any shape. Returns the delta reached and, when it falls short, why.
+ */
+export function moveReach(
+  bed: Pick<Bed, "width" | "height">,
+  taken: ReadonlySet<CellKey>,
+  keys: readonly CellKey[],
+  dx: number,
+  dy: number,
+): { dx: number; dy: number; stop: "taken" | "bounds" | null } {
+  let x = 0;
+  let y = 0;
+  let stop: "taken" | "bounds" | null = null;
+  const blocked = (nx: number, ny: number) => shiftRefusal(bed, taken, keys, nx, ny);
+  const sx = Math.sign(dx);
+  while (x !== dx) {
+    const why = blocked(x + sx, y);
+    if (why) { stop = why; break; }
+    x += sx;
+  }
+  const sy = Math.sign(dy);
+  while (y !== dy) {
+    const why = blocked(x, y + sy);
+    if (why) { stop = why; break; }
+    y += sy;
+  }
+  return { dx: x, dy: y, stop };
+}
+
+/**
+ * A rectangle with one edge moved by `delta` cells (outwards positive), one cell at a
+ * time: never below one cell, never past the bed, a neighbour or the planting key
+ * cap. Returns the rectangle reached and, when it falls short, why.
+ */
+export function resizeReach(
+  bed: Pick<Bed, "width" | "height">,
+  taken: ReadonlySet<CellKey>,
+  r: Rect,
+  edge: FreeEdge,
+  delta: number,
+): { rect: Rect; stop: "taken" | "bounds" | "cap" | null } {
+  let cur = { ...r };
+  const step = Math.sign(delta);
+  for (let i = 0; i !== delta; i += step) {
+    const next = { ...cur };
+    if (edge === "left") { next.x -= step; next.w += step; }
+    if (edge === "right") next.w += step;
+    if (edge === "top") { next.y -= step; next.h += step; }
+    if (edge === "bottom") next.h += step;
+    if (next.w < 1 || next.h < 1) return { rect: cur, stop: null };
+    if (step > 0) {
+      const why = rectRefusal(bed, taken, next);
+      if (why) return { rect: cur, stop: why === "invalid" ? null : why };
+    }
+    cur = next;
+  }
+  return { rect: cur, stop: null };
+}
+
+/**
+ * The rectangle turned by 90° (design §7.3, "Rotate" and R): width and length
+ * swapped around the same centre, moved inside the bed when it sticks out. A
+ * square is unchanged. Refused when the turned rectangle meets a neighbour.
+ */
+export function rotateRect(bed: Pick<Bed, "width" | "height">, taken: ReadonlySet<CellKey>, r: Rect): { rect: Rect } | { refusal: FreeEditRefusal } {
+  if (r.w === r.h) return { rect: r };
+  if (r.h > bed.width || r.w > bed.height) return { refusal: "bounds" };
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  const x = Math.min(Math.max(0, Math.round(cx - r.h / 2)), bed.width - r.h);
+  const y = Math.min(Math.max(0, Math.round(cy - r.w / 2)), bed.height - r.w);
+  const turned = { x, y, w: r.h, h: r.w };
+  const why = rectRefusal(bed, taken, turned);
+  return why ? { refusal: why } : { rect: turned };
+}
+
+/**
+ * A planting of any shape as rectangles (design §7.3, "Split into rectangles"):
+ * repeatedly the largest rectangle inside what is left (the maximal-rectangle
+ * histogram method over the bounding box), ties to the top left. Pure; covers
+ * every key exactly once. A rectangle planting gives itself.
+ */
+export function splitIntoRects(keys: readonly CellKey[]): Rect[] {
+  const box = boundingRect(keys);
+  if (!box) return [];
+  const left = new Set<string>();
+  for (const k of keys) left.add(k);
+  const out: Rect[] = [];
+  while (left.size > 0) {
+    let best: Rect | null = null;
+    const heights: number[] = Array.from({ length: box.w }, () => 0);
+    for (let j = 0; j < box.h; j++) {
+      for (let i = 0; i < box.w; i++) heights[i] = left.has(`${box.x + i}-${box.y + j}`) ? heights[i] + 1 : 0;
+      // Largest rectangle in the histogram of this row (stack of increasing heights).
+      const stack: number[] = [];
+      for (let i = 0; i <= box.w; i++) {
+        const hgt = i === box.w ? 0 : heights[i];
+        while (stack.length > 0 && heights[stack[stack.length - 1]] >= hgt) {
+          const top = stack.pop()!;
+          const h = heights[top];
+          const start = stack.length > 0 ? stack[stack.length - 1] + 1 : 0;
+          const w = i - start;
+          if (h > 0 && (!best || w * h > best.w * best.h)) best = { x: box.x + start, y: box.y + j - h + 1, w, h };
+        }
+        stack.push(i);
+      }
+    }
+    if (!best) break;
+    for (const k of rectKeys(best)) left.delete(k);
+    out.push(best);
+  }
+  // Reading order, so the first rectangle (which keeps the planting's id) is the top-left one.
+  return out.sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/** The gap between two rectangles in cells per axis (0 when they touch or overlap). */
+function gapCells(a: Rect, b: Rect): [number, number] {
+  const gx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const gy = Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return [gx, gy];
+}
+
+/** The shortest distance in cm between two plantings' rectangles (edge to edge). */
+export function plantingGapCm(a: readonly Rect[], b: readonly Rect[], cellCm: number): number {
+  let best = Infinity;
+  for (const ra of a) for (const rb of b) {
+    const [gx, gy] = gapCells(ra, rb);
+    best = Math.min(best, Math.hypot(gx * cellCm, gy * cellCm));
+  }
+  return best;
+}
+
+/** Two plantings of a free bed that are bad neighbours: their ids, crops and anchors (where a list entry selects). */
+export interface FreeConflict {
+  a: { id: string; plantId: string; x: number; y: number };
+  b: { id: string; plantId: string; x: number; y: number };
+  gapCm: number;
+}
+
+/**
+ * The neighbour analysis of a free bed, per planting (design §5, stage 3): what
+ * analyzeNeighbours does per cell for direct neighbours, with the direct radius of
+ * square and free beds (DIRECT_CM, 30 cm) measured edge to edge between the
+ * plantings' rectangles. Antagonists that close are a conflict, companions a good
+ * pair. O(P²) over the plantings shown, never per cell.
+ */
+export function freeNeighbours(rows: readonly CellPlanting[], plantMap: ReadonlyMap<string, Plant>, cellCm: number): { conflicts: FreeConflict[]; companionPairs: number } {
+  const groups = freePlantings(rows);
+  const conflicts: FreeConflict[] = [];
+  let companionPairs = 0;
+  for (let i = 0; i < groups.length; i++) {
+    const a = groups[i];
+    const pa = plantMap.get(a.plantId);
+    if (!pa) continue;
+    for (let j = i + 1; j < groups.length; j++) {
+      const b = groups[j];
+      const pb = plantMap.get(b.plantId);
+      if (!pb) continue;
+      const bad = pa.antagonists.includes(pb.id) || pb.antagonists.includes(pa.id);
+      const good = !bad && pa.id !== pb.id && (pa.companions.includes(pb.id) || pb.companions.includes(pa.id));
+      if (!bad && !good) continue;
+      const gapCm = plantingGapCm(a.rects, b.rects, cellCm);
+      if (gapCm > DIRECT_CM + 1e-6) continue;
+      if (bad) {
+        conflicts.push({
+          a: { id: a.id, plantId: a.plantId, x: a.anchor.x, y: a.anchor.y },
+          b: { id: b.id, plantId: b.plantId, x: b.anchor.x, y: b.anchor.y },
+          gapCm,
+        });
+      } else {
+        companionPairs++;
+      }
+    }
+  }
+  return { conflicts, companionPairs };
+}
+
+/** Per planting id: the crops it conflicts with (the inspector's note, the canvas's mark). */
+export function freeConflictPartners(conflicts: readonly FreeConflict[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const add = (id: string, plantId: string) => {
+    const list = out.get(id) ?? [];
+    if (!list.includes(plantId)) list.push(plantId);
+    out.set(id, list);
+  };
+  for (const c of conflicts) {
+    add(c.a.id, c.b.plantId);
+    add(c.b.id, c.a.plantId);
+  }
+  return out;
 }
