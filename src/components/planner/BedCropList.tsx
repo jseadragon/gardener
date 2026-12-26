@@ -9,7 +9,7 @@ import { autumnPhaseWindows } from "@/lib/advisor";
 import { bedCellCm, bedLayout, intercropPlants, plantsByCrop } from "@/lib/plantCounts";
 import { parseKey } from "@/lib/plantings";
 import type { IntercropMark } from "@/lib/intercropMarks";
-import { freePlantingPlants, freePlantings } from "@/lib/freeBeds";
+import { freePlantingPlants, freePlantings, mergeRects } from "@/lib/freeBeds";
 import { cn } from "@/lib/cn";
 import { getFrostProtectionWeeks, type Bed } from "@/types/garden";
 import type { Plant } from "@/types/plant";
@@ -24,8 +24,8 @@ interface Props {
   /** Free beds: the inspected key, so the row of its planting shows as selected. */
   selectedKey?: string | null;
   /**
-   * Classic and square beds: the intercrops as the viewed time shows them (design intercropping §8.1), listed under
-   * their own subheading, one row per intercrop; cleared ones are left out like cleared main crops.
+   * The intercrops as the viewed time shows them (design intercropping §8.1, free beds §8.2), listed under their own
+   * subheading, one row per intercrop (free beds: with its size); cleared ones are left out like cleared main crops.
    */
   intercrops?: Map<string, IntercropMark[]>;
   /** Selects an intercrop at its first key. */
@@ -88,7 +88,8 @@ export const BedCropList = memo(function BedCropList({ bed, plantMap, getPlantNa
     }
     // Intercrops: one row per planting, anchored at its first key in row order (the grid's reading order).
     const icRows: Row[] = [];
-    if (!free && intercrops && icSelectable) {
+    if (intercrops && icSelectable) {
+      const cm = bedCellCm(bed, gridCellSizeCm);
       const seen = new Map<string, Row>();
       for (const [key, marks] of intercrops) {
         const [x, y] = parseKey(key);
@@ -103,6 +104,10 @@ export const BedCropList = memo(function BedCropList({ bed, plantMap, getPlantNa
           }
           const day = p.plantedDate ?? p.plannedDate;
           const next: Row = { id: p.id, plant, count: intercropPlants(p, plant, bed, gridCellSizeCm), x, y, planted: day ? [day] : [], variety: p.variety };
+          if (free) {
+            const rects = mergeRects(p.cells);
+            next.size = rects.length === 1 ? formatPlantingSize(rects[0].w * cm, rects[0].h * cm) : formatArea((p.cells.length * cm * cm) / 10_000);
+          }
           seen.set(p.id, next);
           icRows.push(next);
         }
@@ -138,7 +143,8 @@ export const BedCropList = memo(function BedCropList({ bed, plantMap, getPlantNa
   if (rows.main.length === 0 && rows.intercrop.length === 0) return null;
 
   const renderRow = ({ id, plant, count, x, y, window, variety, size, keys }: (typeof rows.main)[number], intercrop: boolean) => {
-    const selected = intercrop ? selectedIntercropId === id : !!keys && selectedKey !== null && keys.includes(selectedKey);
+    // With an intercrop selected, its row is the selected one (the main planting under it is not).
+    const selected = intercrop ? selectedIntercropId === id : !!keys && selectedKey !== null && keys.includes(selectedKey) && selectedIntercropId === null;
     return (
       <li key={id}>
         <button

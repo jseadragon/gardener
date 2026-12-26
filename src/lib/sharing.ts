@@ -1,8 +1,8 @@
 import type { Bed, BedLayout, Garden, Planting } from "@/types/garden";
 import { LIMITS, newPlantingId } from "./plantings";
 import { bedLayout, effectiveCount, sanitizeCellSize } from "./plantCounts";
-import { intercropSet } from "./layers";
-import { FREE_PLANTING_KEYS, freePlantings, rectKeys, splitIntoRects } from "./freeBeds";
+import { bedIntercrops, intercropSet } from "./layers";
+import { FREE_PLANTING_KEYS, freeIntercrops, freePlantings, rectKeys, splitIntoRects } from "./freeBeds";
 
 /** A shared row: [x, y, plantId] or, for a planting with its own plant count, [x, y, plantId, plants per cell]. */
 type SharedRow = [number, number, string] | [number, number, string, number];
@@ -30,6 +30,11 @@ interface SharedGardenTemplate {
     ic?: SharedRow[];
     /** Free beds: the growing plantings as rectangles (a planting of another shape split into several). */
     r?: SharedRect[];
+    /**
+     * Growing intercrops of free beds (design intercropping §12), rectangles like `r` that may overlap anything.
+     * Older importers ignore it and create the main layer only.
+     */
+    ir?: SharedRect[];
   }>;
 }
 
@@ -39,11 +44,11 @@ function rowDensity(p: Planting | undefined): number | undefined {
   return count ? Math.round((count.plants / count.cells) * 100) / 100 : undefined;
 }
 
-/** A free bed's growing plantings as rectangles; a counted rectangle carries its share of the plants. */
-function bedRects(b: Bed): SharedRect[] {
-  const byId = new Map((b.plantings ?? []).map((p) => [p.id, p]));
+/** A free bed's growing plantings (or `groups`, its intercrops) as rectangles; a counted rectangle carries its share of the plants. */
+function bedRects(b: Bed, groups = freePlantings(b.cells), layer: Planting[] = b.plantings ?? []): SharedRect[] {
+  const byId = new Map(layer.map((p) => [p.id, p]));
   const out: SharedRect[] = [];
-  for (const g of freePlantings(b.cells)) {
+  for (const g of groups) {
     const planting = g.plantingId !== undefined ? byId.get(g.plantingId) : undefined;
     const count = planting ? effectiveCount(planting) : undefined;
     for (const r of splitIntoRects(g.keys)) {
@@ -64,14 +69,19 @@ function bedToTemplate(b: Bed): SharedGardenTemplate["beds"][number] {
     h: b.height,
     env: b.environmentType ?? "outdoor_bed",
   };
-  if (layout === "free") shared.r = bedRects(b);
+  if (layout === "free") {
+    shared.r = bedRects(b);
+    // Growing intercrops (the ones every other reader counts), their usable keys as rectangles (design intercropping §12).
+    const ir = bedRects(b, freeIntercrops(b), bedIntercrops(b));
+    if (ir.length > 0) shared.ir = ir;
+  }
   else shared.cells = b.cells.map((c): SharedRow => {
     const d = rowDensity(c.plantingId !== undefined ? byId.get(c.plantingId) : undefined);
     return d === undefined ? [c.cellX, c.cellY, c.plantId] : [c.cellX, c.cellY, c.plantId, d];
   });
   if (b.cellSizeCm !== undefined) shared.cs = b.cellSizeCm;
   if (layout !== "grid") shared.l = layout;
-  // Free beds share their intercrops as rectangles in a later build (stage 4d).
+  // Free beds share their intercrops as rectangles (`ir`, above).
   if (layout !== "free") {
     const paths = new Set(b.paths ?? []);
     const ic: SharedRow[] = [];
@@ -231,6 +241,59 @@ export function plantingsFromRects(raw: unknown, bed: Pick<Bed, "width" | "heigh
 }
 
 /**
+ * Intercrops of a link's free-bed rectangles (design intercropping §10, §12; untrusted
+ * input like `r`): at most LIMITS.intercropsPerBed, LIMITS.intercropsPerKey × the bed's
+ * cells and LIMITS.linkBedCells rectangles are read; each must lie inside the bed and
+ * hold at most FREE_PLANTING_KEYS keys before any key is made. Overlaps are allowed,
+ * but a key takes at most LIMITS.intercropsPerKey intercrops and a crop once (a
+ * rectangle that would break either is left out whole). One growing intercrop per
+ * rectangle; a valid plant number becomes its count.
+ */
+export function intercropsFromRects(raw: unknown, bed: Pick<Bed, "width" | "height">, season: string | undefined, now: string): Planting[] {
+  if (!Array.isArray(raw)) return [];
+  const { width, height } = bed;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width * height > LINK_GRID_MAX) return [];
+  const per = LIMITS.intercropsPerKey;
+  const max = Math.min(LIMITS.intercropsPerBed, per * width * height, LIMITS.linkBedCells);
+  // Per cell: how many intercrops it holds (one byte) and, for cells holding any, which crops; found before any key string exists.
+  const used = new Uint8Array(width * height);
+  const crops = new Map<number, string[]>();
+  const out: Planting[] = [];
+  for (const item of raw.slice(0, max)) {
+    if (!Array.isArray(item)) continue;
+    const [x, y, w, h, plantId, plants] = item as unknown[];
+    if (![x, y, w, h].every((v) => Number.isInteger(v))) continue;
+    const r = { x: x as number, y: y as number, w: w as number, h: h as number };
+    if (r.x < 0 || r.y < 0 || r.w < 1 || r.h < 1 || r.x + r.w > width || r.y + r.h > height || r.w * r.h > FREE_PLANTING_KEYS) continue;
+    if (typeof plantId !== "string" || !plantId || plantId.length > LIMITS.plantId) continue;
+    let fits = true;
+    for (let yy = r.y; fits && yy < r.y + r.h; yy++) {
+      for (let xx = r.x; xx < r.x + r.w; xx++) {
+        const cell = yy * width + xx;
+        if (used[cell] >= per || (used[cell] > 0 && crops.get(cell)!.includes(plantId))) { fits = false; break; }
+      }
+    }
+    if (!fits) continue;
+    for (let yy = r.y; yy < r.y + r.h; yy++) {
+      for (let xx = r.x; xx < r.x + r.w; xx++) {
+        const cell = yy * width + xx;
+        const list = crops.get(cell);
+        if (list) list.push(plantId); else crops.set(cell, [plantId]);
+        used[cell]++;
+      }
+    }
+    const keys = rectKeys(r);
+    const p: Planting = { id: newPlantingId(), plantId, cells: keys, status: "growing", updatedAt: now };
+    if (season && /^\d{4}$/.test(season)) p.season = season;
+    if (typeof plants === "number" && Number.isInteger(plants) && plants >= 1) {
+      p.count = { plants: Math.min(LIMITS.countPlants, plants), cells: keys.length, plantId };
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/**
  * Intercrops of a link bed (design intercropping §10, §12): rows are untrusted, so at most
  * LIMITS.intercropsPerKey × the bed's cells and LIMITS.linkBedCells rows are read, each must
  * lie inside the bed, a crop and density appear once per key, and a key takes at most
@@ -305,9 +368,14 @@ export function importTemplateToStore(
     addBed(gardenId, fields);
     const currentGarden = getState().gardens.find((g) => g.id === gardenId);
     const newBed = currentGarden?.beds[currentGarden.beds.length - 1];
-    // Free beds: rectangles (addBed may have turned a bed above the free-bed cap into a classic one; the keys are the same).
+    // Free beds: rectangles (addBed may have turned a bed above the free-bed cap into a classic one; the keys are the same),
+    // with their intercrops (`ir`) in the same write.
     if (newBed && setBedPlantings && Array.isArray(bed.r)) {
-      setBedPlantings(gardenId, newBed.id, plantingsFromRects(bed.r, newBed, currentGarden?.season, new Date().toISOString()));
+      const now = new Date().toISOString();
+      const plantings = plantingsFromRects(bed.r, newBed, currentGarden?.season, now);
+      const intercrops = "ir" in bed ? intercropsFromRects(bed.ir, newBed, currentGarden?.season, now) : [];
+      if (intercrops.length > 0) setBedPlantings(gardenId, newBed.id, plantings, intercrops);
+      else setBedPlantings(gardenId, newBed.id, plantings);
       continue;
     }
     if (newBed && Array.isArray(bed.cells)) {

@@ -30,6 +30,10 @@ function markOf(p: Planting, today: Date): IntercropMark {
 /** Sort key of a mark's start: planted, else planned day (ISO strings sort by date). */
 const startOf = (p: Planting) => p.plantedDate ?? p.plannedDate ?? "";
 
+/** Growing first, then plans, then cleared ones, each group by start day and id. */
+const byRank = (a: IntercropMark, b: IntercropMark) =>
+  RANK[a.status] - RANK[b.status] || startOf(a.planting).localeCompare(startOf(b.planting)) || a.planting.id.localeCompare(b.planting.id);
+
 /**
  * The intercrops of each usable key, growing first, then plans, then cleared
  * ones, each group by start day and id:
@@ -60,10 +64,26 @@ export function intercropMarks(bed: Bed, range: [Date, Date] | null, ctx: Occupa
       for (const key of p.cells) if (usable(key)) push(key, mark);
     }
   }
-  for (const list of out.values()) {
-    list.sort((a, b) => RANK[a.status] - RANK[b.status] || startOf(a.planting).localeCompare(startOf(b.planting)) || a.planting.id.localeCompare(b.planting.id));
-  }
+  for (const list of out.values()) list.sort(byRank);
   return out;
+}
+
+/**
+ * The intercrops on any of `keys` (each once), in intercropMarks' order: what a free bed's
+ * "Intercrops here" lists for a whole main planting (design intercropping §8.2).
+ */
+export function marksOver(marks: ReadonlyMap<string, IntercropMark[]>, keys: readonly string[]): IntercropMark[] {
+  if (marks.size === 0) return [];
+  const seen = new Set<Planting>();
+  const out: IntercropMark[] = [];
+  for (const k of keys) {
+    for (const m of marks.get(k) ?? []) {
+      if (seen.has(m.planting)) continue;
+      seen.add(m.planting);
+      out.push(m);
+    }
+  }
+  return out.sort(byRank);
 }
 
 /**

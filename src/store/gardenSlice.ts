@@ -74,7 +74,7 @@ export type BedGridResult = "ok" | "unchanged" | "missing" | "invalid" | "sizeLo
 type GridField = "layout" | "cellSizeCm" | "gridUpdatedAt";
 
 /** What setPlantingKeys did. */
-export type PlantingKeysResult = "ok" | "unchanged" | "invalid" | FreeBedRefusal;
+export type PlantingKeysResult = "ok" | "unchanged" | "invalid" | "intercropFull" | FreeBedRefusal;
 
 /**
  * Beds keep their plantings (lib/plantings.ts) as the source of truth; every
@@ -201,15 +201,18 @@ export interface GardenSlice {
    * Free beds (design plant-counts §7.3, the editor): moves or resizes a growing or
    * planned planting to exactly these keys, keeping its id, fields and count density
    * (so the plants follow the area, §3.2). Every key must be usable and, for a growing
-   * planting, free of other growing crops; at most FREE_PLANTING_KEYS keys. Returns
-   * "ok", "unchanged", "invalid" (nothing written), or the free-bed refusal ("budget",
-   * "tooLarge"; the store's notice toasts it).
+   * planting, free of other growing crops; at most FREE_PLANTING_KEYS keys. An
+   * intercrop (design intercropping §8.2) may overlap anything, but a growing one is
+   * refused with "intercropFull" where a key already holds LIMITS.intercropsPerKey other
+   * growing intercrops. Returns "ok", "unchanged", "invalid" (nothing written),
+   * "intercropFull", or the free-bed refusal ("budget", "tooLarge"; the store's notice toasts it).
    */
   setPlantingKeys: (gardenId: string, bedId: string, id: string, keys: string[]) => PlantingKeysResult;
   /**
    * Free beds: a planting that is not one rectangle split into rectangles
-   * (splitIntoRects), each a planting with the same fields and count density; the
-   * top-left one keeps the id. Returns the ids in order, or null when nothing changed.
+   * (splitIntoRects), each a planting with the same fields and count density, in the
+   * planting's own layer; the top-left one keeps the id. Returns the ids in order, or
+   * null when nothing changed.
    */
   splitPlantingIntoRects: (gardenId: string, bedId: string, id: string) => string[] | null;
   /** Deletes a planting; plantings that followed it take over its predecessor. */
@@ -937,8 +940,12 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
     setPlantingKeys: (gardenId, bedId, id, keys) => {
       let result: PlantingKeysResult = "invalid";
       const wrote = updateBedIn(gardenId, bedId, (b, _g, now) => {
-        const index = b.plantings.findIndex((p) => p.id === id);
-        const planting = b.plantings[index];
+        // Either layer (design intercropping §8.2): an intercrop keeps every rule but the overlap refusal.
+        const layer = findPlanting(b, id)?.layer;
+        if (!layer) return b;
+        const list = layerOf(b, layer);
+        const index = list.findIndex((p) => p.id === id);
+        const planting = list[index];
         if (!planting || planting.status === "cleared") return b;
         const next: string[] = [];
         for (const k of Array.isArray(keys) ? keys : []) {
@@ -950,12 +957,24 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           result = "unchanged";
           return b;
         }
-        // At most one growing planting per key; plans may overlap in time and are not refused here.
-        if (planting.status === "growing" && b.plantings.some((p) => p !== planting && p.status === "growing" && p.cells.some((k) => next.includes(k)))) return b;
-        const plantings = [...b.plantings];
+        if (layer === "intercrop") {
+          // At most LIMITS.intercropsPerKey growing intercrops on one key (action time, §10); main crops are no obstacle.
+          if (planting.status === "growing") {
+            const onKey = new Map<string, number>();
+            for (const p of list) if (p !== planting && p.status === "growing") for (const k of p.cells) onKey.set(k, (onKey.get(k) ?? 0) + 1);
+            if (next.some((k) => (onKey.get(k) ?? 0) >= LIMITS.intercropsPerKey)) {
+              result = "intercropFull";
+              return b;
+            }
+          }
+        } else if (planting.status === "growing" && b.plantings.some((p) => p !== planting && p.status === "growing" && p.cells.some((k) => next.includes(k)))) {
+          // At most one growing planting per key; plans may overlap in time and are not refused here.
+          return b;
+        }
+        const plantings = [...list];
         plantings[index] = { ...planting, cells: next, updatedAt: now };
         result = "ok";
-        return withPlantings(b, plantings);
+        return withLayer(b, layer, plantings);
       });
       if (!wrote && (result as PlantingKeysResult) === "ok") return lastRefusal ?? "invalid";
       return result;
@@ -964,7 +983,11 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
     splitPlantingIntoRects: (gardenId, bedId, id) => {
       let ids: string[] | null = null;
       updateBedIn(gardenId, bedId, (b, _g, now) => {
-        const planting = b.plantings.find((p) => p.id === id);
+        // Within the planting's own layer (design intercropping §8.2).
+        const layer = findPlanting(b, id)?.layer;
+        if (!layer) return b;
+        const list = layerOf(b, layer);
+        const planting = list.find((p) => p.id === id);
         if (!planting) return b;
         const rects = splitIntoRects(planting.cells);
         if (rects.length < 2) return b;
@@ -974,7 +997,7 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
           return split!;
         });
         ids = parts.map((p) => p.id);
-        return withPlantings(b, b.plantings.flatMap((p) => (p === planting ? parts : [p])));
+        return withLayer(b, layer, list.flatMap((p) => (p === planting ? parts : [p])));
       });
       return ids;
     },
