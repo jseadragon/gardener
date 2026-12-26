@@ -1,6 +1,7 @@
 import type { Bed, BedLayout, Garden, Planting } from "@/types/garden";
 import { LIMITS, newPlantingId } from "./plantings";
 import { bedLayout, effectiveCount, sanitizeCellSize } from "./plantCounts";
+import { intercropSet } from "./layers";
 
 /** A shared row: [x, y, plantId] or, for a planting with its own plant count, [x, y, plantId, plants per cell]. */
 type SharedRow = [number, number, string] | [number, number, string, number];
@@ -18,6 +19,11 @@ interface SharedGardenTemplate {
     /** The bed's layout; absent = the classic grid. Only "squares" is read in this build (design plant-counts §6.4). */
     l?: BedLayout;
     cells: SharedRow[];
+    /**
+     * Growing intercrops of classic and square beds (design intercropping §12), rows like `cells`; a key may appear
+     * in several rows. Older importers ignore it and create the main layer only.
+     */
+    ic?: SharedRow[];
   }>;
 }
 
@@ -42,6 +48,23 @@ function bedToTemplate(b: Bed): SharedGardenTemplate["beds"][number] {
   if (b.cellSizeCm !== undefined) shared.cs = b.cellSizeCm;
   const layout = bedLayout(b);
   if (layout !== "grid") shared.l = layout;
+  // Free beds share their intercrops as rectangles in a later build (stage 4d).
+  if (layout !== "free") {
+    const paths = new Set(b.paths ?? []);
+    const ic: SharedRow[] = [];
+    // The intercrops every other reader counts (layeredPlantings), in layer order.
+    for (const p of intercropSet(b)) {
+      if (p.status !== "growing") continue;
+      const d = rowDensity(p);
+      for (const key of p.cells) {
+        if (paths.has(key)) continue;
+        const [x, y] = key.split("-").map(Number);
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= b.width || y >= b.height) continue;
+        ic.push(d === undefined ? [x, y, p.plantId] : [x, y, p.plantId, d]);
+      }
+    }
+    if (ic.length > 0) shared.ic = ic;
+  }
   return shared;
 }
 
@@ -138,6 +161,43 @@ function plantingsFromRows(rows: ReturnType<typeof linkRow>[], season: string | 
 }
 
 /**
+ * Intercrops of a link bed (design intercropping §10, §12): rows are untrusted, so at most
+ * LIMITS.intercropsPerKey × the bed's cells and LIMITS.linkBedCells rows are read, each must
+ * lie inside the bed, a crop and density appear once per key, and a key takes at most
+ * LIMITS.intercropsPerKey crops; everything else is dropped before any planting is made.
+ * Then one growing intercrop per crop and density, like plantingsFromRows.
+ */
+function intercropsFromRows(raw: unknown, bed: Pick<Bed, "width" | "height">, season: string | undefined, now: string): Planting[] {
+  if (!Array.isArray(raw)) return [];
+  const max = Math.min(LIMITS.intercropsPerKey * bed.width * bed.height, LIMITS.linkBedCells);
+  const perKey = new Map<string, Set<string>>();
+  const groups = new Map<string, { p: Planting; density?: number }>();
+  for (const item of raw.slice(0, max)) {
+    const row = linkRow(item, bed);
+    if (!row) continue;
+    const key = `${row.x}-${row.y}`;
+    const id = `${row.plantId}|${row.density ?? ""}`;
+    const onKey = perKey.get(key) ?? new Set<string>();
+    if (onKey.has(id) || onKey.size >= LIMITS.intercropsPerKey) continue;
+    onKey.add(id);
+    perKey.set(key, onKey);
+    let group = groups.get(id);
+    if (!group) {
+      const p: Planting = { id: newPlantingId(), plantId: row.plantId, cells: [], status: "growing", updatedAt: now };
+      if (season && /^\d{4}$/.test(season)) p.season = season;
+      group = { p, density: row.density };
+      groups.set(id, group);
+    }
+    group.p.cells.push(key);
+  }
+  return [...groups.values()].map(({ p, density }) => {
+    if (density === undefined) return p;
+    const plants = Math.min(LIMITS.countPlants, Math.max(1, Math.round(density * p.cells.length)));
+    return { ...p, count: { plants, cells: p.cells.length, plantId: p.plantId } };
+  });
+}
+
+/**
  * Creates the template's garden. Beds above the link limit (isLinkBedTooLarge)
  * and beds whose size is not a number are left out; a side below one cell
  * becomes one, so no zero-size bed arises. A bed's own cell size (`cs`) and the
@@ -152,7 +212,7 @@ export function importTemplateToStore(
   addBed: (gardenId: string, bed: { name: string; x: number; y: number; width: number; height: number; environmentType: string; cellSizeCm?: number; layout?: BedLayout }) => void,
   setCell: (gardenId: string, bedId: string, cell: { cellX: number; cellY: number; plantId: string }) => void,
   getState: () => { gardens: Garden[] },
-  setBedPlantings?: (gardenId: string, bedId: string, plantings: Planting[]) => void,
+  setBedPlantings?: (gardenId: string, bedId: string, plantings: Planting[], intercrops?: Planting[]) => void,
 ) {
   const gardenId = addGarden(`${template.name} (imported)`);
   for (let i = 0; i < template.beds.length; i++) {
@@ -180,10 +240,16 @@ export function importTemplateToStore(
       const rows = bed.cells.map((row) => linkRow(row, newBed));
       if (setBedPlantings && rows.some((r) => r?.density !== undefined)) {
         setBedPlantings(gardenId, newBed.id, plantingsFromRows(rows, currentGarden?.season, new Date().toISOString()));
-        continue;
+      } else {
+        // setCell writes them as plantings; equal crops join one block per bed.
+        for (const row of rows) if (row) setCell(gardenId, newBed.id, { cellX: row.x, cellY: row.y, plantId: row.plantId });
       }
-      // setCell writes them as plantings; equal crops join one block per bed.
-      for (const row of rows) if (row) setCell(gardenId, newBed.id, { cellX: row.x, cellY: row.y, plantId: row.plantId });
+    }
+    // Intercrops of classic and square beds (`ic`), written with the main layer as it now stands.
+    if (newBed && setBedPlantings && newBed.layout !== "free" && "ic" in bed) {
+      const intercrops = intercropsFromRows(bed.ic, newBed, currentGarden?.season, new Date().toISOString());
+      const stored = getState().gardens.find((g) => g.id === gardenId)?.beds.find((b) => b.id === newBed.id);
+      if (stored && intercrops.length > 0) setBedPlantings(gardenId, newBed.id, stored.plantings, intercrops);
     }
   }
   return gardenId;

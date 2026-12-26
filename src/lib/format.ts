@@ -453,6 +453,8 @@ export function createFormatter(lang?: string, regional: RegionalOptions = {}) {
     formatSpeed: (kmh: number) => formatSpeed(kmh, u),
     formatPercent: (ratio: number, maximumFractionDigits?: number) => formatPercent(ratio, { locale, maximumFractionDigits }),
     formatFileSize: (bytes: number) => formatFileSize(bytes, { locale }),
+    /** A list of names joined as the language does it: "Beans and Pumpkin", "Bohne und Kürbis". */
+    formatList: (items: string[]) => formatList(items, { locale }),
     /** A price per stored unit (€/kg) as shown: "12,00 €/kg", "$5.44/lb". */
     formatPricePer: (unit: MetricUnit, pricePerMetric: number) =>
       `${formatCurrency(pricePerMetric / toDisplay(unit, 1, unitSystem), { currency, locale })}/${unitSymbol(unit, unitSystem, locale)}`,
@@ -482,6 +484,11 @@ export function createFormatter(lang?: string, regional: RegionalOptions = {}) {
 }
 
 export type Formatter = ReturnType<typeof createFormatter>;
+
+/** A conjunction list in the locale (Intl.ListFormat): "A, B and C", "A, B und C". */
+export function formatList(items: string[], opts: FormatOptions = {}): string {
+  return new Intl.ListFormat(intlLocale(opts.locale), { type: "conjunction", style: "long" }).format(items);
+}
 
 /** Whole calendar days from an ISO date to `now` (never negative) — one count for every "vor n Tagen". */
 export function daysSince(iso: string, now: Date = new Date()): number {

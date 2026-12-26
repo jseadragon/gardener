@@ -257,7 +257,7 @@
     "stepOf": "Schritt {{current}} von {{total}}",
     "welcome": "Willkommen bei Gardener",
     "welcomeDesc": "Plane Beete, erfasse Ernten und sieh, wie viel deines Bedarfs dein Garten deckt. Die Einrichtung dauert keine zwei Minuten.",
-    "featurePlan": "Beete im Raster planen, mit Mischkultur-Hinweisen",
+    "featurePlan": "Beete im Raster planen, mit Hinweisen zu Pflanzpartnern",
     "featureLog": "Aufgaben, Ernten und Tagebuch an einem Ort",
     "featureSufficiency": "Selbstversorgung mit Garten und Tieren berechnen",
     "getStarted": "Los geht’s",
@@ -736,7 +736,42 @@
       "a11yPlanting_other": "{{plant}}, {{size}}, {{count}} Pflanzen"
     },
     "intercrop": {
-      "label": "Mischkultur"
+      "label": "Mischkultur",
+      "add": "Mischkultur hinzufügen",
+      "addTitle": "Mischkultur zu {{plant}}",
+      "pickHint": "Wähle die Pflanze, die auf demselben Boden wachsen soll.",
+      "onlyThisCell": "Nur dieses Feld",
+      "onlyThisSquare": "Nur dieses Feld",
+      "wholePlanting_one": "Sonst auf {{count}} Feld von {{plant}}",
+      "wholePlanting_other": "Sonst auf allen {{count}} Feldern von {{plant}}",
+      "wholePlantingSquares_one": "Sonst auf {{count}} Feld von {{plant}}",
+      "wholePlantingSquares_other": "Sonst auf allen {{count}} Feldern von {{plant}}",
+      "backToMain": "Zurück zur Hauptkultur",
+      "removeFromCell": "Aus diesem Feld entfernen",
+      "removeFromSquare": "Aus diesem Feld entfernen",
+      "delete": "Mischkultur löschen",
+      "listTitle": "Mischkulturen hier",
+      "cropListTitle": "Mischkulturen",
+      "layerFull": "Hier wachsen schon 3 Mischkulturen",
+      "layerFullBlock": "Auf einem Teil der Hauptkultur wachsen schon 3 Mischkulturen. Setze sie nur hier oder plane sie.",
+      "added_one": "{{plant}} als Mischkultur auf {{count}} Feld hinzugefügt",
+      "added_other": "{{plant}} als Mischkultur auf {{count}} Feldern hinzugefügt",
+      "addedSquares_one": "{{plant}} als Mischkultur auf {{count}} Feld hinzugefügt",
+      "addedSquares_other": "{{plant}} als Mischkultur auf {{count}} Feldern hinzugefügt",
+      "a11yCell_one": "{{plant}}, mit {{list}} als Mischkultur",
+      "a11yCell_other": "{{plant}}, mit {{list}} als Mischkulturen",
+      "a11yAlone_one": "mit {{list}} als Mischkultur",
+      "a11yAlone_other": "mit {{list}} als Mischkulturen",
+      "inspectorLabel": "Mischkultur: {{name}}",
+      "when": "Wann",
+      "growingNow": "Schon im Beet",
+      "planLater": "Planen",
+      "plannedFor": "Geplant für",
+      "datePast": "Ein Plan kann nicht in der Vergangenheit liegen",
+      "refused": "Die Mischkultur konnte nicht hinzugefügt werden",
+      "removedFromCell": "{{plant}} aus diesem Feld entfernt",
+      "removedFromSquare": "{{plant}} aus diesem Feld entfernt",
+      "deleted": "Mischkultur {{plant}} gelöscht"
     }
   },
   "plants": {
@@ -2619,7 +2654,7 @@
   },
   "guilds": {
     "title": "Pflanzgilden",
-    "hint": "Bewährte Mischkulturen – ein Tipp setzt sie oben links ins Beet.",
+    "hint": "Bewährte Pflanzgemeinschaften – ein Tipp setzt sie oben links ins Beet.",
     "threeSisters": {
       "name": "Drei Schwestern",
       "desc": "Traditionell: Mais + Bohne + Kürbis unterstützen sich gegenseitig."

@@ -169,6 +169,19 @@ export interface GardenSlice {
    */
   addIntercrop: (gardenId: string, bedId: string, plan: NewPlan | NewGrowing) => string | null;
   /**
+   * "Remove from this cell" on an intercrop (design intercropping §8.1): the key is
+   * split off the growing or planned intercrop and removed; an intercrop left without
+   * keys is deleted like deletePlanting. Main plantings are never touched.
+   */
+  removeIntercropKey: (gardenId: string, bedId: string, id: string, key: string) => void;
+  /**
+   * "This square only" on an intercrop (design plant-counts §7.2, intercropping §8.1):
+   * the key is split off the growing or planned intercrop into a new intercrop of
+   * its own, like splitCell does for main crops. Returns the id of the planting now
+   * on the key (the intercrop itself when the key was its only one), or null.
+   */
+  splitIntercropKey: (gardenId: string, bedId: string, id: string, key: string) => string | null;
+  /**
    * Edits a planting's fields; plannedDate only on plans, plantedDate only on growing
    * plantings (the free-bed inspector edits whole plantings). undefined clears
    * variety/notes/method/plantedDate.
@@ -790,6 +803,43 @@ export const createGardenSlice: StateCreator<SliceState, [], [], GardenSlice> = 
         return withIntercrops(b, [...layer, p]);
       });
       return wrote ? created : null;
+    },
+
+    removeIntercropKey: (gardenId, bedId, id, key) => {
+      const bed = get().gardens.find((g) => g.id === gardenId)?.beds.find((b) => b.id === bedId);
+      const found = bed ? findPlanting(bed, id) : null;
+      const p = found?.layer === "intercrop" ? found.planting : null;
+      if (!p || (p.status !== "growing" && p.status !== "planned") || !p.cells.includes(key)) return;
+      if (p.cells.length === 1) {
+        get().deletePlanting(gardenId, bedId, id);
+        return;
+      }
+      updateBedIn(gardenId, bedId, (b, _g, now) => {
+        const layer = bedIntercrops(b);
+        return withIntercrops(b, layer.map((o) => (o.id === id ? splitPlanting(o, [key], newPlantingId(), now).kept ?? o : o)));
+      });
+    },
+
+    splitIntercropKey: (gardenId, bedId, id, key) => {
+      let result: string | null = null;
+      const wrote = updateBedIn(gardenId, bedId, (b, _g, now) => {
+        const layer = bedIntercrops(b);
+        const index = layer.findIndex((p) => p.id === id);
+        const p = layer[index];
+        if (!p || (p.status !== "growing" && p.status !== "planned") || !p.cells.includes(key)) return b;
+        if (p.cells.length === 1) {
+          result = p.id;
+          return b;
+        }
+        const { kept, split } = splitPlanting(p, [key], newPlantingId(), now);
+        if (!kept || !split) return b;
+        result = split.id;
+        const next = [...layer];
+        next.splice(index, 1, kept, split);
+        return withIntercrops(b, next);
+      });
+      // A split the bed's limits refused wrote nothing: the key still belongs to the intercrop itself.
+      return wrote || result === id ? result : null;
     },
 
     updatePlanting: (gardenId, bedId, id, updates) => {

@@ -10,7 +10,8 @@ import { usePlantName } from "@/hooks/usePlantName";
 import { useGuardUndo } from "@/hooks/useUndo";
 import { useToast } from "@/components/ui/Toast";
 
-const storedBed = (gid: string, bedId: string) => useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId);
+/** The bed as stored now (undo callbacks run long after the render that made them). */
+export const storedBed = (gid: string, bedId: string) => useStore.getState().gardens.find((g) => g.id === gid)?.beds.find((b) => b.id === bedId);
 
 /** The layer of the bed that holds planting `id` (main when it is not found), and that layer's array. */
 function layerSnapshot(gid: string, bedId: string, id: string): { layer: Layer; before: Planting[] } | null {
@@ -27,7 +28,7 @@ function unchanged(gid: string, bedId: string, layer: Layer, before: Planting[])
 }
 
 /** Puts one layer back (undo); the other layer stays as it is now (design intercropping §4). */
-function restoreLayer(gid: string, bedId: string, layer: Layer, before: Planting[]): void {
+export function restoreLayer(gid: string, bedId: string, layer: Layer, before: Planting[]): void {
   const store = useStore.getState();
   if (layer === "main") {
     store.setBedPlantings(gid, bedId, before);

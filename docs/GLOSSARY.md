@@ -32,6 +32,8 @@ last column shows up again.
 | succession planting | Staffelaussaat | siembra escalonada | semis échelonnés | så i omgångar | – |
 | crop rotation | Fruchtfolge | rotación de cultivos | rotation des cultures | växtföljd | – |
 | companions (page, plant associations) | Pflanzpartner | asociaciones | associations | samodling | es *compañeras*; fr *compagnes*, *Compagnons* as a label |
+| intercrop (a planting sharing ground with the main crop) | Mischkultur | cultivo intercalado | culture intercalaire | medgröda | de *Mitkultur*, *Zwischenfrucht* (catch crop), *Untersaat*; es *cultivo asociado*; fr *culture associée* (collides with *associations*); sv *samodling* (companions), *mellangröda* (catch crop) |
+| main crop (the bed's own layer under its intercrops) | Hauptkultur | cultivo principal | culture principale | huvudgröda | – |
 | season | Saison | temporada | saison | säsong | – |
 | property (the whole plot on the map) | Grundstück | parcela | terrain | tomt | – |
 
@@ -47,6 +49,10 @@ Notes:
   *cuadrícula*, fr *grille*), so "Create a new bed with this grid" and the
   grid size in Settings use it too; the square layout is named after the
   cell term (*casilla*, *case*).
+- de *Mischkultur* names the intercrop only: companion hints and guilds say
+  *Pflanzpartner* / *Pflanzgemeinschaften*. sv *samodling* stays the companions
+  term, so the intercrop is *medgröda*. The intercrop terms are pinned by
+  `src/test/components/intercropUi.test.tsx` ("intercrop glossary").
 - fr *carré* stays correct for squares and areas ("mètre carré"); the test
   only refuses it as a bed. Plant descriptions may still say "excellent
   compagnon" in running prose; labels use *associations*.

@@ -34,6 +34,7 @@ import type { Plant } from "@/types/plant";
 import { generateShareUrl } from "@/lib/sharing";
 import { importedBedIntercrops, importedBedPlantings } from "@/lib/plantings";
 import { bedIntercrops, layeredPlantings } from "@/lib/layers";
+import { intercropLayerFull, intercropMarks, type IntercropMark } from "@/lib/intercropMarks";
 import { bedAt, isSkippedPlan, seasonOf, suggestPlannedDate } from "@/lib/occupancy";
 import { historySeasonCount } from "@/lib/lifecycle";
 import { toISODate } from "@/lib/format";
@@ -63,8 +64,14 @@ import { useBedSave } from "./useBedSave";
 import { EndSeasonDialog } from "./EndSeasonDialog";
 import { SeasonsList } from "./SeasonsList";
 import { useTransientFeedback } from "./useTransientFeedback";
+import { IntercropInspector, IntercropPaletteHeader, IntercropSection } from "./IntercropInspector";
+import { useIntercropActions } from "./useIntercropActions";
+import { useIntercropSelection } from "./useIntercropSelection";
+import { PlantingDateDialog } from "./PlantingDateDialog";
 
 type BedDialogState = { open: false } | { open: true; bedId?: string };
+
+const NO_MARKS: IntercropMark[] = [];
 
 
 
@@ -136,6 +143,10 @@ export function GardenPlanner() {
   const [placingPlant, setPlacingPlant] = useState<Plant | null>(singleBed ? initialPlant : null);
   const [pathMode, setPathMode] = useState(false);
   const [inspectKey, setInspectKey] = useState<string | null>(null);
+  const {
+    intercropSel, setIntercropSel, intercropHost, setIntercropHost,
+    intercropPick, setIntercropPick, intercropFocus, setIntercropFocus,
+  } = useIntercropSelection(inspectKey);
   const timelineFocus = useFocusRequest();
   const [pendingPlant, setPendingPlant] = useState<Plant | null>(singleBed ? null : initialPlant);
   const [activeDragPlant, setActiveDragPlant] = useState<Plant | null>(null);
@@ -238,6 +249,8 @@ export function GardenPlanner() {
       if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         if (placingPlant) setPlacingPlant(null);
         else if (pathMode) setPathMode(false);
+        else if (intercropHost) setIntercropHost(null);
+        else if (intercropSel) { setIntercropFocus(intercropSel.id); setIntercropSel(null); }
         else if (inspectKey) setInspectKey(null);
       }
       if (!typing && (e.ctrlKey || e.metaKey) && e.key === "z") {
@@ -247,7 +260,7 @@ export function GardenPlanner() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [placingPlant, pathMode, inspectKey, undo]);
+  }, [placingPlant, pathMode, inspectKey, intercropHost, intercropSel, setIntercropHost, setIntercropSel, setIntercropFocus, undo]);
 
   // --- The bed at the viewed month (design §4.1) ------------------------------
   // Now: the stored bed, exactly as before. A month: bedAt's view, an ordinary
@@ -273,6 +286,12 @@ export function GardenPlanner() {
   const hints = useMemo(
     () => (shownBed && placingPlant && !openFree ? getPlacementHints(placingPlant.id, shownBed, plantMap) : undefined),
     [shownBed, placingPlant, openFree, plantMap],
+  );
+  // Intercrops of a classic or square bed at the viewed time (free beds: stage 4d). A bed without any gets one shared
+  // empty map, so its grid renders exactly as before.
+  const icMarks = useMemo(
+    () => (openBed && !openFree ? intercropMarks(openBed, viewMonth ? monthRange(viewMonth) : null, ctx) : null),
+    [openBed, openFree, viewMonth, ctx],
   );
   // In a bed: that bed's type and protection. On the overview: the union of all beds of the
   // garden (the same agenda as "Heute" and the calendar), so it never says less than a bed would.
@@ -454,9 +473,15 @@ export function GardenPlanner() {
       else placeAt(bed, placingPlant.id, x, y);
       return;
     }
-    // Plans in the cell open its timeline too: Now only for upcoming plans, a month for any planting.
+    // Plans in the cell open its timeline too: Now only for upcoming plans, a month for any planting. So do intercrops.
     const hasPlans = bed.plantings.some((p) => p.cells.includes(key) && (viewMonth ? !isSkippedPlan(p) : p.status === "planned"));
-    if (cell || hasPlans) {
+    const hasIntercrops = !!icMarks?.get(key)?.length;
+    if (cell || hasPlans || hasIntercrops) {
+      // A tap selects the cell's main crop: with an intercrop of this cell selected, it goes back to the main crop.
+      if (intercropSel && intercropSel.key === key && inspectKey === key) {
+        setIntercropSel(null);
+        return;
+      }
       setInspectKey((prev) => (prev === key ? null : key));
       setSheetOpen(true);
       revealCell(x, y);
@@ -494,6 +519,11 @@ export function GardenPlanner() {
     const plantId = event.active.data.current?.plantId as string | undefined;
     const plant = plantId ? plantMap.get(plantId) ?? null : null;
     setActiveDragPlant(plant);
+    // Intercrop mode stays until the drop: on the host planting it picks the intercrop (handleDragEnd).
+    if (plant && icHost) {
+      setSheetOpen(false);
+      return;
+    }
     if (plant) {
       setPathMode(false);
       setInspectKey(null);
@@ -507,6 +537,22 @@ export function GardenPlanner() {
     const { active, over } = event;
     const plantId = active.data.current?.plantId as string | undefined;
     const bedId = over?.data.current?.bedId as string | undefined;
+    // Intercrop mode (design intercropping §8.1): a drop on a key of the host planting picks the intercrop (its date
+    // dialog follows); a drop anywhere else ends the mode first and places as usual.
+    if (icHost && plantId) {
+      const plant = plantMap.get(plantId);
+      const key = over ? `${over.data.current?.x}-${over.data.current?.y}` : null;
+      if (plant && bedId === openBed?.id && key && icHost.cells.includes(key)) {
+        setIntercropPick(plant);
+        setSheetOpen(true);
+        return;
+      }
+      setIntercropHost(null);
+      setIntercropPick(null);
+      setPathMode(false);
+      setInspectKey(null);
+      setPlacingPlant(plant ?? null);
+    }
     // A free bed's canvas: the crop goes where it was dropped (its centre), or the first free spot.
     if (plantId && bedId && over?.data.current?.free) {
       const bed = activeGarden?.beds.find((b) => b.id === bedId);
@@ -768,8 +814,30 @@ export function GardenPlanner() {
   // Growing crops keep today's inspector (links, edit fields); plans and history get the timeline view.
   const inspectedEditable = !!inspectedCell && (!view || inspectedPlanting?.status === "growing");
   const inspectedPos = inspectKey ? inspectKey.split("-").map(Number) : null;
-  const inspecting = !!openBed && !!inspectKey && (!!inspectedCell
+  const inspectedMarks = (inspectKey && icMarks?.get(inspectKey)) || NO_MARKS;
+  const inspecting = !!openBed && !!inspectKey && (!!inspectedCell || inspectedMarks.length > 0
     || openBed.plantings.some((p) => p.cells.includes(inspectKey) && (viewMonth ? !isSkippedPlan(p) : p.status === "planned")));
+  // The selected intercrop, while it is still on the inspected key at the viewed time (cleared, removed from this cell
+  // or deleted: back to the main crop).
+  const selectedMark = intercropSel && intercropSel.key === inspectKey ? inspectedMarks.find((m) => m.planting.id === intercropSel.id) : undefined;
+  const selectedIntercrop = selectedMark?.planting;
+  // Gone from the cell (cleared, removed, deleted, another month): the selection ends, so an undo does not reopen it.
+  if (intercropSel && !selectedMark) setIntercropSel(null);
+  // "Add intercrop" goes on the cell's main crop when it still grows or is planned (never in a past month).
+  const icHostPlanting = !pastView && !openFree && inspectedPlanting && inspectedPlanting.status !== "cleared" ? inspectedPlanting : undefined;
+  const icHost = intercropHost && intercropHost.key === inspectKey && icHostPlanting?.id === intercropHost.id ? icHostPlanting : undefined;
+  const intercropKeys = useMemo(() => (selectedIntercrop ? new Set(selectedIntercrop.cells) : undefined), [selectedIntercrop]);
+  const intercropActions = useIntercropActions({ gardenId: activeGardenId, pushUndo, guardUndo });
+  // The mobile sheet's name (its landmark) and its visible title: intercrop mode, a selected intercrop, the inspected
+  // cell, placing, or the palette.
+  const icAddTitle = inspecting && icHost ? t("planner.intercrop.addTitle", { plant: getPlantName(icHost.plantId) }) : null;
+  const sheetLabel = icAddTitle
+    ?? (inspecting && selectedIntercrop ? t("planner.intercrop.inspectorLabel", { name: getPlantName(selectedIntercrop.plantId) })
+    : inspecting ? t("planner.inspectorLabel", { name: inspectedPlant ? getPlantName(inspectedPlant.id) : t("planner.plan.cellTitle") }) : t("planner.paletteTitle"));
+  const sheetTitle = icAddTitle
+    ?? (inspecting && selectedIntercrop ? cropLabel(getPlantName(selectedIntercrop.plantId), selectedIntercrop.variety)
+    : inspectedPlant && inspectedCell ? cropLabel(getPlantName(inspectedPlant.id), inspectedCell.variety)
+    : inspecting ? t("planner.plan.cellTitle") : placingPlant ? t(viewMonth ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : t("planner.paletteTitle"));
   // The inspector closed (any path, or its cell emptied): a pending timeline focus request is dropped, and
   // focus that went with the inspector returns to the cell that was inspected.
   const lastInspectRef = useRef<string | null>(null);
@@ -829,7 +897,39 @@ export function GardenPlanner() {
     : t("planner.subtitle");
 
   const paletteOrInspector = (variant: "desktop" | "sheet") =>
-    inspecting && openBed && activeGardenId && inspectKey && inspectedPos ? (
+    inspecting && openBed && activeGardenId && inspectKey && inspectedPos && icHost ? (
+      // Intercrop mode (design intercropping §8.1): the palette picks the crop, the date dialog follows.
+      <>
+        <IntercropPaletteHeader hostPlantId={icHost.plantId} variant={variant} onCancel={() => setIntercropHost(null)} />
+        <PlantPalette selectedPlantId={intercropPick?.id ?? null} onSelectPlant={setIntercropPick} plantableNow={plantableNow} bedFitIds={bedFitIds} />
+      </>
+    ) : inspecting && openBed && activeGardenId && inspectKey && inspectedPos && selectedMark && selectedIntercrop ? (
+      <IntercropInspector
+        gardenId={activeGardenId}
+        bed={openBed}
+        planting={selectedIntercrop}
+        plant={plantMap.get(selectedIntercrop.plantId)}
+        cellX={inspectedPos[0]}
+        cellY={inspectedPos[1]}
+        status={selectedMark.status}
+        todayIso={toISODate(today)}
+        readOnly={pastView}
+        onBack={() => { setIntercropFocus(selectedIntercrop.id); setIntercropSel(null); }}
+        onClose={() => setInspectKey(null)}
+        onPromote={(p, date, keys) => void lifecycle.promote(activeGardenId, openBed.id, p, { date, keys, confirmed: true })}
+        onClear={(p, date, keys) => lifecycle.clear(activeGardenId, openBed.id, p, { date, keys })}
+        onRemoveFromCell={(p) => intercropActions.removeFromCell(openBed.id, p, inspectKey)}
+        onDelete={(p) => intercropActions.remove(openBed.id, p)}
+        onUpdate={(fields) => updatePlanting(activeGardenId, openBed.id, selectedIntercrop.id, fields)}
+        onSplitSquare={(p) => {
+          // The square's own intercrop stays selected (its count is what the field edits next).
+          const id = useStore.getState().splitIntercropKey(activeGardenId, openBed.id, p.id, inspectKey);
+          if (id) setIntercropSel({ id, key: inspectKey });
+        }}
+        hideHeader={variant === "sheet"}
+        compact={variant === "sheet" && !sheetFull}
+      />
+    ) : inspecting && openBed && activeGardenId && inspectKey && inspectedPos ? (
       <CellInspector
         gardenId={activeGardenId}
         bed={openBed}
@@ -874,6 +974,18 @@ export function GardenPlanner() {
         hideHeader={variant === "sheet"}
         compact={variant === "sheet" && !sheetFull}
         onExpand={() => { setSheetFull(true); if (inspectKey) setRevealKey(`${inspectKey}-${Date.now()}`); }}
+        intercrops={openFree ? undefined : (
+          <IntercropSection
+            marks={inspectedMarks}
+            plantMap={plantMap}
+            host={icHostPlanting}
+            layerFull={intercropLayerFull(openBed, [inspectKey])}
+            focusId={intercropFocus}
+            compact={variant === "sheet" && !sheetFull}
+            onSelect={(id) => setIntercropSel({ id, key: inspectKey })}
+            onAdd={icHostPlanting ? () => { setIntercropHost({ id: icHostPlanting.id, key: inspectKey }); setIntercropPick(null); setSheetFull(true); } : undefined}
+          />
+        )}
       />
     ) : (
       <>
@@ -983,7 +1095,7 @@ export function GardenPlanner() {
                 onActivate={onActivate}
                 onBack={closeBed}
                 onStopMode={() => { setPlacingPlant(null); setPathMode(false); }}
-                onSelectCell={(x, y) => { setPlacingPlant(null); setPathMode(false); setInspectKey(`${x}-${y}`); setSheetOpen(true); revealCell(x, y); }}
+                onSelectCell={(x, y) => { setPlacingPlant(null); setPathMode(false); setIntercropSel(null); setInspectKey(`${x}-${y}`); setSheetOpen(true); revealCell(x, y); }}
                 onEdit={() => setBedDialog({ open: true, bedId: openBed.id })}
                 onAutoFill={() => setAutoFillBedId(openBed.id)}
                 onPathMode={() => { setPlacingPlant(null); setInspectKey(null); setPathMode((p) => !p); }}
@@ -993,6 +1105,17 @@ export function GardenPlanner() {
                 onShowOnMap={hasMap ? () => showOnMap(openBed.id) : undefined}
                 placedOnMap={placedOnMap.has(openBed.id)}
                 onPlaceFree={openFree && placingPlant ? () => placeFree(openBed, placingPlant.id) : undefined}
+                intercrops={icMarks ?? undefined}
+                intercropKeys={intercropKeys}
+                selectedIntercropId={selectedIntercrop?.id ?? null}
+                onSelectIntercrop={(id, x, y) => {
+                  setPlacingPlant(null);
+                  setPathMode(false);
+                  setIntercropSel({ id, key: `${x}-${y}` });
+                  setInspectKey(`${x}-${y}`);
+                  setSheetOpen(true);
+                  revealCell(x, y);
+                }}
               />
               <aside className="sticky top-4 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-4 shadow-xs md:block dark:border-white/10 dark:bg-gray-900">
                 {paletteOrInspector("desktop")}
@@ -1007,7 +1130,7 @@ export function GardenPlanner() {
             <div className={!sheetOpen ? "hidden" : sheetFull || !inspecting ? "h-[72dvh] md:hidden" : "h-[40dvh] md:hidden"} aria-hidden="true" />
             <section
               data-planner-sheet
-              aria-label={inspecting ? t("planner.inspectorLabel", { name: inspectedPlant ? getPlantName(inspectedPlant.id) : t("planner.plan.cellTitle") }) : t("planner.paletteTitle")}
+              aria-label={sheetLabel}
               className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-gray-200 bg-white pb-[calc(3.5rem+1px+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.25)] sm:pb-0 md:hidden dark:border-white/10 dark:bg-gray-900"
             >
               {sheetOpen && inspecting && (
@@ -1030,6 +1153,8 @@ export function GardenPlanner() {
                 >
                   {placingPlant ? (
                     <PlantIconDisplay plantId={placingPlant.id} emoji={placingPlant.icon} size={24} />
+                  ) : inspecting && selectedIntercrop ? (
+                    <PlantIconDisplay plantId={selectedIntercrop.plantId} emoji={plantMap.get(selectedIntercrop.plantId)?.icon ?? ""} size={24} />
                   ) : inspectedPlant ? (
                     <PlantIconDisplay plantId={inspectedPlant.id} emoji={inspectedPlant.icon} size={24} />
                   ) : (
@@ -1037,9 +1162,7 @@ export function GardenPlanner() {
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
-                      {inspectedPlant && inspectedCell
-                        ? cropLabel(getPlantName(inspectedPlant.id), inspectedCell.variety)
-                        : inspecting ? t("planner.plan.cellTitle") : placingPlant ? t(viewMonth ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : t("planner.paletteTitle")}
+                      {sheetTitle}
                     </span>
                     <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
                       {inspecting && openFree && inspectedPlanting
@@ -1168,6 +1291,30 @@ export function GardenPlanner() {
             onClose={() => setEndSeasonOpen(false)}
             onConfirm={handleEndSeason}
             onTurnIntoPlan={(bedId, p) => lifecycle.turnIntoPlan(activeGarden.id, bedId, p, { inline: true })}
+          />
+        )}
+
+        {intercropPick && icHost && openBed && inspectKey && (
+          <PlantingDateDialog
+            mode="intercrop"
+            planting={icHost}
+            bed={openBed}
+            cellKey={inspectKey}
+            todayIso={toISODate(today)}
+            intercropPlantId={intercropPick.id}
+            // A planned main crop or a month view starts as a plan (on the plan's day, else the month's first day).
+            planFrom={icHost.status === "planned" ? icHost.plannedDate : viewMonth ? toISODate(viewMonth) : undefined}
+            onClose={() => setIntercropPick(null)}
+            onConfirm={(date, keys, planned) => {
+              const id = intercropActions.add(openBed.id, intercropPick.id, keys ?? icHost.cells, date, !!planned);
+              setIntercropPick(null);
+              if (!id) {
+                toast(t("planner.intercrop.refused"), "warning");
+                return;
+              }
+              setIntercropHost(null);
+              setIntercropFocus(id);
+            }}
           />
         )}
 
