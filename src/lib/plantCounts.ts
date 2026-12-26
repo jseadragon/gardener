@@ -16,6 +16,8 @@ import type { Plant } from "@/types/plant";
 /** Limits of the grid model (§9); lib/plantings.ts LIMITS includes them. */
 /** The global cell size of a new metric installation (Settings), in cm. */
 export const DEFAULT_METRIC_GRID_CM = 30;
+/** The exact side of a one-square-foot cell, in cm. */
+export const SQUARE_FOOT_CELL_CM = 30.48;
 
 export const GRID_LIMITS = {
   /** Cell side in cm, the Settings range. */
@@ -123,8 +125,9 @@ export function sameDensity(a: PlantCount | undefined, b: PlantCount | undefined
   return a.plantId === b.plantId && a.plants * b.cells === b.plants * a.cells;
 }
 
-/** Plants per square in the square layout when the user set none: an n × n pattern, 1..16. */
-export function defaultPerSquare(plant: Pick<Plant, "spacingCm"> | undefined, cellCm: number): number {
+/** Default plants per square, with crop-specific counts for square-foot beds. */
+export function defaultPerSquare(plant: (Pick<Plant, "spacingCm"> & Partial<Pick<Plant, "id">>) | undefined, cellCm: number): number {
+  if (plant?.id === "carrot" && cellCm === SQUARE_FOOT_CELL_CM) return 9;
   if (!plant || !(plant.spacingCm > 0)) return 1;
   // The epsilon keeps exact floors exact (30 / 10 stays 3 despite floating point).
   const n = Math.max(1, Math.floor(cellCm / plant.spacingCm + 1e-9));

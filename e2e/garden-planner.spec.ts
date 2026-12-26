@@ -137,26 +137,26 @@ test("square-foot bed records counts per square and keeps the old bed when the g
   await first.click();
   await second.click();
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(first).toHaveAccessibleName(/Carrot, 16 plants/);
+  await expect(first).toHaveAccessibleName(/Carrot, 9 plants/);
   await first.click();
   const inspector = page.getByRole("region", { name: "Planting: Carrot" });
   const count = inspector.getByRole("textbox", { name: "Plants per square" });
-  await expect(count).toHaveValue("16");
+  await expect(count).toHaveValue("9");
   await inspector.getByRole("checkbox", { name: "This square only" }).check();
-  await count.fill("9");
+  await count.fill("12");
   await count.press("Enter");
-  await expect(first).toHaveAccessibleName(/Carrot, 9 plants/);
-  await expect(second).toHaveAccessibleName(/Carrot, 16 plants/);
+  await expect(first).toHaveAccessibleName(/Carrot, 12 plants/);
+  await expect(second).toHaveAccessibleName(/Carrot, 9 plants/);
   const stats = page.locator("dl").filter({ has: page.getByText("Occupancy", { exact: true }) });
-  await expect(stats.getByText("25", { exact: true })).toBeVisible();
+  await expect(stats.getByText("21", { exact: true })).toBeVisible();
 
   await page.reload();
-  await expect(first).toHaveAccessibleName(/Carrot, 9 plants/);
+  await expect(first).toHaveAccessibleName(/Carrot, 12 plants/);
   await page.getByRole("button", { name: "Garden actions" }).click();
   await page.getByRole("menuitem", { name: "Print bed layout" }).click();
   const print = page.locator("#print-bed-layout");
   await expect(print.getByText("9", { exact: true })).toBeVisible();
-  await expect(print.getByText("16", { exact: true })).toBeVisible();
+  await expect(print.getByText("12", { exact: true })).toBeVisible();
   await print.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: "Actions for Carrot bed" }).click();

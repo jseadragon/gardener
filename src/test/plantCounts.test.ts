@@ -29,13 +29,14 @@ const free = (cellSizeCm = 10): Pick<Bed, "layout" | "cellSizeCm"> => ({ layout:
 const keys = (n: number) => Array.from({ length: n }, (_, i) => `${i}-0`);
 
 describe("defaultPerSquare (§3.4 table)", () => {
-  const table: Record<number, string[]> = {
-    16: ["carrot", "pea", "radish", "lambs_lettuce"],
-    9: ["bean", "onion", "spinach", "beetroot", "arugula", "winter_purslane"],
-    4: ["garlic", "dill", "chives", "leek", "turnip"],
-  };
   for (const cm of [30, FT]) {
-    it(`gives 16/9/4 for the listed crops and 1 for the other 32 at ${cm} cm`, () => {
+    const table: Record<number, string[]> = {
+      16: ["pea", "radish", "lambs_lettuce"],
+      9: ["bean", "onion", "spinach", "beetroot", "arugula", "winter_purslane"],
+      4: ["garlic", "dill", "chives", "leek", "turnip"],
+    };
+    table[cm === FT ? 9 : 16].push("carrot");
+    it(`uses the expected crop defaults at ${cm} cm`, () => {
       expect(plants).toHaveLength(47);
       const byCount = new Map<number, string[]>();
       for (const p of plants) {
@@ -73,7 +74,7 @@ describe("plantsInPlanting", () => {
 
   it("classic: one plant per cell (today), squares: per square, free: stations", () => {
     expect(plantsInPlanting(planting({ cells: keys(3) }), carrot, classic, 30)).toBe(3);
-    expect(plantsInPlanting(planting({ cells: keys(3) }), carrot, squares(), 30)).toBe(48);
+    expect(plantsInPlanting(planting({ cells: keys(3) }), carrot, squares(), 30)).toBe(27);
     expect(plantsInPlanting(planting({ plantId: "garlic", cells: keys(24) }), plant("garlic"), free(), 30)).toBe(5);
   });
 
@@ -101,9 +102,9 @@ describe("plantsInPlanting", () => {
     // A stray grownAs on a growing planting never applies.
     const growing = planting({ cells: keys(2), grownAs: "grid" });
     expect(plantingLayout(growing, squares())).toBe("squares");
-    expect(plantsInPlanting(growing, carrot, squares(), 30)).toBe(32);
+    expect(plantsInPlanting(growing, carrot, squares(), 30)).toBe(18);
     // No grownAs: the bed's layout.
-    expect(plantsInPlanting({ ...history, grownAs: undefined }, carrot, squares(), 30)).toBe(32);
+    expect(plantsInPlanting({ ...history, grownAs: undefined }, carrot, squares(), 30)).toBe(18);
   });
 
   it("treats a layout without a valid cell size as the classic grid (invariant 2)", () => {
@@ -172,13 +173,14 @@ describe("withCount", () => {
   const p = planting({ cells: keys(4) });
 
   it("writes no count for the default and returns the planting itself when nothing changes", () => {
-    expect(withCount(p, 64, carrot, squares(), 30)).toBe(p);
+    expect(withCount(p, 36, carrot, squares(), 30)).toBe(p);
     expect(withCount(p, null, carrot, squares(), 30)).toBe(p);
-    const set = withCount(p, 36, carrot, squares(), 30);
-    expect(set.count).toEqual({ plants: 36, cells: 4, plantId: "carrot" });
-    expect(withCount(set, 64, carrot, squares(), 30).count).toBeUndefined();
+    const set = withCount(p, 64, carrot, squares(), 30);
+    expect(set.count).toEqual({ plants: 64, cells: 4, plantId: "carrot" });
+    expect(plantsInPlanting(set, carrot, squares(), 30)).toBe(64);
+    expect(withCount(set, 36, carrot, squares(), 30).count).toBeUndefined();
     expect(withCount(set, null, carrot, squares(), 30).count).toBeUndefined();
-    expect(withCount(set, 36, carrot, squares(), 30)).toBe(set);
+    expect(withCount(set, 64, carrot, squares(), 30)).toBe(set);
   });
 
   it("clamps to the limits", () => {

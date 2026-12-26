@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { UnitInput } from "@/components/ui/UnitInput";
 import { fromDisplay, unitSymbol, type UnitSystem } from "@/lib/units";
-import { bedCellCm, bedLayout, metresToCells, sanitizeCellSize } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, metresToCells, sanitizeCellSize, SQUARE_FOOT_CELL_CM } from "@/lib/plantCounts";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { cn } from "@/lib/cn";
 import { ENVIRONMENT_LUCIDE } from "./environment";
@@ -24,7 +24,6 @@ const ALL_ENVIRONMENTS: EnvironmentType[] = [
 
 const DEFAULT_GH: GreenhouseConfig = { material: "glass", heated: false, ventilation: "manual", minTempC: 5, maxTempC: 35, frostProtectionWeeks: 4 };
 
-const FOOT_CM = fromDisplay("cm", 12, "imperial");
 const DEFAULT_CUSTOM_CM = 30;
 
 type SquareSize = "foot" | "custom";
@@ -110,13 +109,13 @@ export function BedDialog({ open, bed, gridCellSizeCm, onClose, onSave, onDelete
   const heightM = usableMetres(draft.heightM);
 
   const [squareSize, setSquareSize] = useState<SquareSize>(() =>
-    draft.layout === "squares" ? draft.cellSizeCm === FOOT_CM ? "foot" : "custom" : unitSystem === "imperial" ? "foot" : "custom");
+    draft.layout === "squares" ? draft.cellSizeCm === SQUARE_FOOT_CELL_CM ? "foot" : "custom" : unitSystem === "imperial" ? "foot" : "custom");
   const [customCm, setCustomCm] = useState(() =>
-    draft.cellSizeCm !== undefined && draft.cellSizeCm !== FOOT_CM ? draft.cellSizeCm : DEFAULT_CUSTOM_CM);
+    draft.cellSizeCm !== undefined && draft.cellSizeCm !== SQUARE_FOOT_CELL_CM ? draft.cellSizeCm : DEFAULT_CUSTOM_CM);
   const [movePlacement, setMovePlacement] = useState(true);
   const [saveError, setSaveError] = useState(false);
   const originalCm = bedCellCm(bed, gridCellSizeCm);
-  const chosenCm = draft.layout === "squares" ? squareSize === "foot" ? FOOT_CM : customCm : draft.cellSizeCm;
+  const chosenCm = draft.layout === "squares" ? squareSize === "foot" ? SQUARE_FOOT_CELL_CM : customCm : draft.cellSizeCm;
   const cellCm = chosenCm === undefined ? gridCellSizeCm : sanitizeCellSize(chosenCm);
   const saveDraft = { ...draft, cellSizeCm: chosenCm === undefined ? undefined : cellCm };
   const { width: cols, height: rows } = draftToBed(saveDraft, gridCellSizeCm);
@@ -197,7 +196,7 @@ export function BedDialog({ open, bed, gridCellSizeCm, onClose, onSave, onDelete
               </>
             ) : (
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                {formatShown("cm", toDisplay("cm", FOOT_CM), 2)}
+                {formatShown("cm", toDisplay("cm", SQUARE_FOOT_CELL_CM), 2)}
               </p>
             )}
           </div>

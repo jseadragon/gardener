@@ -262,7 +262,7 @@ describe("setBedGrid: layout switch", () => {
     expect(ps.g.grownAs).toBeUndefined();
     expect(after.plantings.map((p) => p.cells)).toEqual(before.plantings.map((p) => p.cells));
     expect(plantsInPlanting(ps.h, P.get("carrot"), after, FT)).toBe(2);
-    expect(plantsInPlanting(ps.g, P.get("carrot"), after, FT)).toBe(16);
+    expect(plantsInPlanting(ps.g, P.get("carrot"), after, FT)).toBe(9);
     expect(areas(after).slice(0, 2)).toEqual(areas(before).slice(0, 2));
     expect(forecast(after, "h")).toEqual(forecast(before, "h"));
     expect(forecast(after, "t")).toEqual(forecast(before, "t"));

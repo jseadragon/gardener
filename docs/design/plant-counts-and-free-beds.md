@@ -132,7 +132,7 @@ Why a nested count object and not a plain number: the three values belong togeth
 
 Why `layout` and not only `cellSizeCm`: the layout changes what an absent count means (§3.4), which parts of the planner apply (§7) and which budget applies (§4). A cell size alone cannot tell a 10 cm classic grid from a free bed.
 
-Why `Planting.grownAs`: a layout switch changes what an absent count means and which area formula applies (§3.4, §3.5). Without it, a classic-era carrot cell would become 16 carrots after the bed turns into a square bed, and past forecasts would move. Keys need no such field: the cell size of a bed with plantings never changes (§3.6). Older builds carry it as an unknown field.
+Why `Planting.grownAs`: a layout switch changes what an absent count means and which area formula applies (§3.4, §3.5). Without it, a classic-era carrot cell would use the square-bed count after conversion, and past forecasts would move. Keys need no such field: the cell size of a bed with plantings never changes (§3.6). Older builds carry it as an unknown field.
 
 A `PlantCount` with `plants < cells` expresses "1 plant over 4 squares" (`{ plants: 1, cells: 4 }`) without a new field, which is what the follow-up for crops spanning several squares needs.
 
@@ -172,7 +172,7 @@ export function plantingLayout(p: Planting, bed: Pick<Bed, "layout">): GrownAs;
 
 /** Plants per square in the square layout when the user set none: an n × n pattern, 1..16. */
 export function defaultPerSquare(plant: Plant | undefined, cellCm: number): number;
-// min(16, max(1, floor(cellCm / spacingCm + 1e-9))²); unknown plant → 1
+// Carrot at 30.48 cm → 9; otherwise min(16, max(1, floor(cellCm / spacingCm + 1e-9))²); unknown plant → 1
 
 /** Plants of a free-layout planting when the user set none: stations at the crop's spacing. */
 export function defaultFreePlants(keys: number, plant: Plant | undefined, cellCm: number): number;
@@ -205,16 +205,16 @@ The signature takes the bed and the global size in addition to the owner's `(pla
 
 **Joins:** the new code's `joinTarget(plantings, fields, preferId?, count?)` joins only a planting with `sameDensity(p.count, count)`. Densities are compared by cross-multiplication, so `{ 9, 1 }` and `{ 36, 4 }` join. The joined block keeps the **target's** count object; with equal densities its totals are the same either way. New-code calls without a count (`applyCellsWins`, `handOverCells`) join only plantings without a count. **Older builds' `joinTarget` ignores counts**: a cell they paint anywhere in the bed can join a counted planting with equal `CropFields` and then inherits its density. That is harmless (the density is per key) and pinned by a test.
 
-Defaults for the 47 crops at 1 ft (30.48 cm), with the floor applied per axis:
+Defaults for the 47 crops at 1 ft (30.48 cm). Carrots use a 3 × 3 pattern. The remaining defaults use whole plants per axis.
 
 | Per square | Crops |
 |---|---|
-| 16 | carrot, pea, radish, lamb's lettuce |
-| 9 | bean, onion, spinach, beetroot, arugula, winter purslane |
+| 16 | pea, radish, lamb's lettuce |
+| 9 | carrot, bean, onion, spinach, beetroot, arugula, winter purslane |
 | 4 | garlic, dill, chives, leek, turnip |
 | 1 | the other 32, including lettuce, parsley, basil, strawberry and every crop wider than a square |
 
-At 30 cm the table is the same. The perfect squares (1, 4, 9, 16) are the classic SFG pattern and can be drawn as dots in the square (§7.2). The SFG books list higher numbers for some crops (lettuce 4, parsley 4, onion 16), because their spacing is tighter than the in-row spacing in `plants.json`. Open question Q1 (§14) asks jseadragon whether a curated `perSquare` value per crop is wanted.
+At 30 cm, carrots default to 16 from their spacing. The other crops have the same defaults at both sizes. The perfect squares (1, 4, 9, 16) are the classic SFG pattern and can be drawn as dots in the square (§7.2). The SFG books list higher numbers for some crops (lettuce 4, parsley 4, onion 16), because their spacing is tighter than the in-row spacing in `plants.json`. Open question Q1 (§14) asks jseadragon whether a curated `perSquare` value per crop is wanted.
 
 Free beds: garlic in a 120 × 20 cm row (24 keys of 10 cm) gives `round(2400 / 450) = 5` stations; a squash in 90 × 180 cm gives 1. The area rule is orientation-free and predictable, but it undercounts a single row narrower than the row spacing (jc-23's garlic row has 12 plants at his spacing). The user corrects the number once and the density keeps it when the row grows. Open question Q4 asks jc-23 how his fork counts stations.
 
@@ -234,7 +234,7 @@ Worked examples (expected kg/m² from `plants.json`):
 | Planting | Plants | Area m² | kg |
 |---|---|---|---|
 | Classic, carrot, one 30.48 cm cell (today) | 1 | max(0.0929, 0.015) = 0.0929 | 0.37 |
-| Square, carrot, one square, default | 16 | min(0.24, 0.0929) = 0.0929 | 0.37 |
+| Square, carrot, one square, default | 9 | min(0.135, 0.0929) = 0.0929 | 0.37 |
 | Square, carrot, one square, user sets 4 | 4 | min(0.06, 0.0929) = 0.06 | 0.24 |
 | Classic, tomato, one cell (today) | 1 | 0.35, capped by the bed | up to 2.8 |
 | Square, tomato, one square | 1 | min(0.35, 0.0929) = 0.0929 | 0.74 |
@@ -406,13 +406,13 @@ The link points at the same deployment (`window.location.origin`, `sharing.ts` l
 
 ### 7.2 Square beds (stage 2)
 
-- `BedGrid` keeps one button per square. A square shows the crop icon and, when the cell is at least 44 px, its count as a small badge (11 px text) or, up to 16, as an n × n dot pattern. The accessible name gains the count ("Carrot, 16 plants").
+- `BedGrid` keeps one button per square. A square shows the crop icon and, when the cell is at least 44 px, its count as a small badge (11 px text) or, up to 16, as an n × n dot pattern. The accessible name gains the count ("Carrot, 9 plants" in a 12 in square).
 - Placing a crop writes no count: the default applies and is shown.
 - The inspector (`CellInspector`) gets one count field:
-  - **When the density is a whole number ≥ 1** (the default, and everything this field writes): "Plants per square", an `Input inputMode="numeric"` between two 44 px `IconButton`s (− / +), with the default as the hint ("Default for carrot: 16"). It writes `withCount(n × keys)`.
+  - **When the density is a whole number ≥ 1** (the default, and everything this field writes): "Plants per square", an `Input inputMode="numeric"` between two 44 px `IconButton`s (− / +), with the default as the hint ("Default for carrot: 9" in a 12 in square). It writes `withCount(n × keys)`.
   - **Otherwise** (`{ 10, 3 }` after a split, `{ 1, 4 }` for a crop over several squares, or a value from another device): "Plants in this planting" with the total (`plantsInPlanting`), and the per-square value as a caption formatted with one decimal ("≈ 3.3 per square"). Editing writes `withCount(total)`. A "Per square" button switches to the first form, rounded to the nearest whole number (at least 1).
   - The change applies to the whole planting (all squares of the same crop, variety, date and density). "This square only" splits the square off first, like a variety change does today.
-- `PlantInfoPanel` shows "Per square: 16" in square beds next to the spacing fact (l.47).
+- `PlantInfoPanel` shows the default count next to the spacing fact ("Per square: 9" for carrots in a 12 in square).
 - `BedStats` keeps its four figures. Occupancy stays cells/usable; "Plants" can replace "Species" only if Q5 says so.
 - Phone: the inspector opens in the existing bottom sheet; tablet and desktop: in the side pane. No new layout.
 
@@ -514,8 +514,8 @@ This needs its own short design once stages 1–3 are in use.
 - **Classic continuity:** a classic planting forecasts the same area with and without a count (the 2-cell tomato set to 3 plants); classic placement warnings are unchanged in PR 1 (`placementValidation.test.ts`, `plannerNeighbours.test.ts` untouched).
 - **Invariance (property tests in `plantings.test.ts`):** for random plantings with counts, every key writer (`fitToBed`, `resolveDoubleClaims`, `applyCellsWins`, `splitPlanting`, `onKeys`) keeps `plants / cells` and `grownAs`; `applyFields` drops the count on a crop change; the new `joinTarget` joins only equal densities and keeps the target's count; an older-build join (no count check) into a counted planting inherits the density.
 - **Older builds and free beds:** a fixture with today's `main` logic (raw same-version load, auto-fill through `updateBed({ cells: [...bed.cells, ...new] })`, a tap through `setCell`) on a stored free bed changes only the touched cells and removes no other key; the stored free bed always has `hashCells(cells) === cellsSig` with full rows.
-- **`grownAs` never leaks:** in a square bed, growing carrots resolve to 16 per square before and after `withPlantings`, merges and sanitising; a `grownAs` on a growing or planned planting (hostile input, older-build edit) is dropped by sanitising and ignored by `plantingLayout`; `copyPlantings` for duplicates and "Create a new bed" never carries one.
-- **Layout switch:** classic → squares at the same size stamps `grownAs: "grid"` on history: every history planting keeps its plant number and area, growing carrots move to 16 per square, past-season forecasts and planned-against-actual figures are equal before and after, and no key changes. A second switch (squares → free at the same size) keeps the first `grownAs` and stamps `"squares"` on plantings cleared in between.
+- **`grownAs` never leaks:** in a 30 cm square bed, growing carrots resolve to 16 per square before and after `withPlantings`, merges and sanitising; a `grownAs` on a growing or planned planting (hostile input, older-build edit) is dropped by sanitising and ignored by `plantingLayout`; `copyPlantings` for duplicates and "Create a new bed" never carries one.
+- **Layout switch:** classic → squares at the same size stamps `grownAs: "grid"` on history: every history planting keeps its plant number and area, growing carrots move to nine per 12 in square, past-season forecasts and planned-against-actual figures are equal before and after, and no key changes. A second switch (squares → free at the same size) keeps the first `grownAs` and stamps `"squares"` on plantings cleared in between.
 - **Size lock:** `setBedGrid` with a new effective size is refused on a bed with any planting (planned, growing or cleared alone) and allowed on an empty bed (paths by the centre rule, no widening); `updateBed` ignores grid fields; free-bed cap and budget are checked. A bed switched squares → *Grid* keeps its explicit `cellSizeCm` when the global size changes later; `gridUpdatedAt` without `cellSizeCm` is dropped on sanitising.
 - **New bed with this grid:** creates an empty bed with the chosen grid and the suffix name; the old bed keeps every planting and its rename suggestion is shown; rotation hints for the new bed are empty.
 - **Map swap:** for an old bed at 30° rotation and z 7, the new bed (other size) has the same centre (to 0.1 cm), rotation and z, and the old object is gone; a swap refused by `exceedsLimits` leaves the map unchanged with the old object in place; one undo removes the new bed and restores the old object exactly.
