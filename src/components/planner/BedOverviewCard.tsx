@@ -5,7 +5,7 @@ import type { Bed } from "@/types/garden";
 import { getFrostProtectionWeeks } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { analyzeNeighbours, getCellConflicts } from "@/lib/placementValidation";
-import { bedCellCm, plantsInBed, usableKeyCount } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout, plantsInBed, usableKeyCount } from "@/lib/plantCounts";
 import { layeredPlantings } from "@/lib/layers";
 import { useFormat } from "@/hooks/useFormat";
 import { Badge } from "@/components/ui/Badge";
@@ -14,6 +14,7 @@ import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { PLOT_BACKDROP } from "@/components/ui/plot";
 import { EnvironmentChip } from "./environment";
 import { MiniBedGrid } from "./BedGrid";
+import { FreeBedPicture } from "./FreeBedPicture";
 import { BedSensorStrip } from "./BedSensorStrip";
 
 interface Props {
@@ -30,6 +31,10 @@ interface Props {
   onShowOnMap?: (bedId: string) => void;
   placedOnMap?: boolean;
 }
+
+/** Room for the picture of a free bed, px (a classic bed's follows its cells). */
+const PICTURE_WIDTH = 300;
+const PICTURE_HEIGHT = 260;
 
 /** One bed in the overview: miniature grid, key facts, actions menu. The whole card opens the editor. */
 export const BedOverviewCard = memo(function BedOverviewCard({ gardenId, bed, plantMap, gridCellSizeCm, onOpen, onEdit, onAutoFill, onDuplicate, onDelete, onShowOnMap, placedOnMap }: Props) {
@@ -54,6 +59,7 @@ export const BedOverviewCard = memo(function BedOverviewCard({ gardenId, bed, pl
 
   const planned = layeredPlantings(bed).filter((e) => e.planting.status === "planned").length;
   const cellCm = bedCellCm(bed, gridCellSizeCm);
+  const free = bedLayout(bed) === "free";
   const size = formatDimensions(bed.width * cellCm, bed.height * cellCm);
   const plants = useMemo(() => plantsInBed(bed, plantMap, gridCellSizeCm), [bed, plantMap, gridCellSizeCm]);
   // Six icons, or five plus "+n" so the row never grows past six slots.
@@ -83,7 +89,8 @@ export const BedOverviewCard = memo(function BedOverviewCard({ gardenId, bed, pl
             items={[
               { label: t("planner.openBed"), icon: Maximize2, onSelect: () => onOpen(bed.id) },
               { label: t("planner.editBed"), icon: Pencil, onSelect: () => onEdit(bed.id) },
-              { label: t("planner.autoFill"), icon: Wand2, onSelect: () => onAutoFill(bed.id) },
+              // Not in free beds, as in the editor: it fills cell by cell.
+              ...(free ? [] : [{ label: t("planner.autoFill"), icon: Wand2, onSelect: () => onAutoFill(bed.id) }]),
               { label: t("common.duplicate"), icon: Copy, onSelect: () => onDuplicate(bed.id) },
               ...(onShowOnMap ? [{ label: t(placedOnMap ? "site.list.showOnMap" : "site.list.placeOnMap"), icon: MapPin, onSelect: () => onShowOnMap(bed.id) }] : []),
               "separator",
@@ -96,7 +103,11 @@ export const BedOverviewCard = memo(function BedOverviewCard({ gardenId, bed, pl
       {/* A picture only: clicks pass through to the card's open button (its cells are positioned and would
           otherwise sit above the button's full-card hit area). */}
       <div className={`pointer-events-none mt-3 flex flex-1 items-center justify-center overflow-hidden rounded-lg p-3 ${PLOT_BACKDROP}`}>
-        <MiniBedGrid bed={bed} plantMap={plantMap} conflicts={conflictMap} />
+        {free ? (
+          <FreeBedPicture bed={bed} cellCm={cellCm} scale={Math.min(PICTURE_WIDTH / (bed.width * cellCm), PICTURE_HEIGHT / (bed.height * cellCm))} plantMap={plantMap} className="max-w-full" />
+        ) : (
+          <MiniBedGrid bed={bed} plantMap={plantMap} conflicts={conflictMap} />
+        )}
       </div>
 
       {/* Measured values (only with a sensor backend and sensors on this bed). */}

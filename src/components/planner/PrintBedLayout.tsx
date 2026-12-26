@@ -5,9 +5,16 @@ import { Button } from "@/components/ui/Button";
 import { PlantIconDisplay } from "@/components/ui/PlantIconDisplay";
 import { useFormat } from "@/hooks/useFormat";
 import type { Garden } from "@/types/garden";
-import { bedCellCm } from "@/lib/plantCounts";
+import { bedCellCm, bedLayout } from "@/lib/plantCounts";
+import { cropLabel } from "@/hooks/usePlantName";
+import { FreeBedPicture } from "./FreeBedPicture";
 import type { Plant } from "@/types/plant";
 import { useToday } from "@/hooks/useToday";
+
+/** Room for a free bed on the page, px, and its largest scale in px per cm (a classic 30 cm cell prints at 48 px). */
+const PRINT_WIDTH = 640;
+const PRINT_HEIGHT = 800;
+const PRINT_SCALE = 1.6;
 
 interface PrintBedLayoutProps {
   garden: Garden;
@@ -106,42 +113,53 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
                   </span>
                 </h2>
 
-                {/* Grid */}
-                <div
-                  className="inline-block border border-gray-400 print:border-black"
-                  style={{ lineHeight: 0 }}
-                >
-                  {Array.from({ length: bed.height }, (_, y) => (
-                    <div key={y} className="flex" style={{ lineHeight: "normal" }}>
-                      {Array.from({ length: bed.width }, (_, x) => {
-                        const key = `${x}-${y}`;
-                        const isPath = pathSet.has(key);
-                        const plantId = cellMap.get(key);
-                        const plant = plantId ? plantMap.get(plantId) : undefined;
+                {/* Free beds to scale, one shape per planting; the others as their grid */}
+                {bedLayout(bed) === "free" ? (
+                  <FreeBedPicture
+                    bed={bed}
+                    cellCm={cellCm}
+                    scale={Math.min(PRINT_WIDTH / widthCm, PRINT_HEIGHT / heightCm, PRINT_SCALE)}
+                    plantMap={plantMap}
+                    namesOf={(g) => [cropLabel(getPlantName(g.plantId), g.variety), getPlantName(g.plantId)]}
+                    className="max-w-full"
+                  />
+                ) : (
+                  <div
+                    className="inline-block border border-gray-400 print:border-black"
+                    style={{ lineHeight: 0 }}
+                  >
+                    {Array.from({ length: bed.height }, (_, y) => (
+                      <div key={y} className="flex" style={{ lineHeight: "normal" }}>
+                        {Array.from({ length: bed.width }, (_, x) => {
+                          const key = `${x}-${y}`;
+                          const isPath = pathSet.has(key);
+                          const plantId = cellMap.get(key);
+                          const plant = plantId ? plantMap.get(plantId) : undefined;
 
-                        return (
-                          <div
-                            key={key}
-                            className={`flex flex-col items-center justify-center border border-gray-200 text-center print:border-gray-400 ${
-                              isPath
-                                ? "bg-gray-300 print:bg-gray-300"
-                                : plant
-                                  ? "bg-white print:bg-white"
-                                  : "bg-gray-50 print:bg-white"
-                            }`}
-                            style={{ width: 48, height: 48 }}
-                          >
-                            {isPath ? (
-                              <span className="text-[11px] text-gray-500" aria-label={t("planner.path")}>{"///"}</span>
-                            ) : plant ? (
-                              <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+                          return (
+                            <div
+                              key={key}
+                              className={`flex flex-col items-center justify-center border border-gray-200 text-center print:border-gray-400 ${
+                                isPath
+                                  ? "bg-gray-300 print:bg-gray-300"
+                                  : plant
+                                    ? "bg-white print:bg-white"
+                                    : "bg-gray-50 print:bg-white"
+                              }`}
+                              style={{ width: 48, height: 48 }}
+                            >
+                              {isPath ? (
+                                <span className="text-[11px] text-gray-500" aria-label={t("planner.path")}>{"///"}</span>
+                              ) : plant ? (
+                                <PlantIconDisplay plantId={plant.id} emoji={plant.icon} size={28} />
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Legend */}
                 {bedPlantIds.size > 0 && (

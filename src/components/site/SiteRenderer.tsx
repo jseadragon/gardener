@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import type { Plant } from "@/types/plant";
 import type { SiteLayer, SiteObject } from "@/types/site";
 import type { SiteCtx } from "@/lib/site";
-import { plantSymbolMarkup } from "@/components/ui/PlantIcon";
+import { plantSymbolDefs } from "@/components/ui/PlantIcon";
 import { plantSymbolId } from "./SiteBedContents";
 import { SiteObjectShape } from "./SiteObjectShape";
 
@@ -32,7 +32,7 @@ export const SiteDefs = memo(function SiteDefs({ site, ctx, plantMap, idPrefix }
         if (id) ids.add(id);
       }
     }
-    return [...ids].sort().map((id) => plantSymbolMarkup(id, `${idPrefix}pi-${id}`)).filter(Boolean).join("");
+    return plantSymbolDefs(ids, `${idPrefix}pi-`);
   }, [site.objects, ctx.beds, plantMap, idPrefix]);
 
   return (
