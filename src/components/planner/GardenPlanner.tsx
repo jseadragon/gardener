@@ -34,6 +34,7 @@ import type { Plant } from "@/types/plant";
 import { generateShareUrl } from "@/lib/sharing";
 import { importedBedIntercrops, importedBedPlantings } from "@/lib/plantings";
 import { bedIntercrops, layeredPlantings } from "@/lib/layers";
+import { replacedBy, rotationPredecessors } from "@/lib/bedReplaces";
 import { intercropLayerFull, intercropMarks, type IntercropMark } from "@/lib/intercropMarks";
 import { bedAt, isSkippedPlan, seasonOf, suggestPlannedDate } from "@/lib/occupancy";
 import { historySeasonCount } from "@/lib/lifecycle";
@@ -116,6 +117,8 @@ export function GardenPlanner() {
   // The open bed lives in the URL (?bed=…) so the back button returns to the overview.
   const bedParam = searchParams.get("bed");
   const openBed = activeGarden?.beds.find((b) => b.id === bedParam) ?? null;
+  // The beds the open bed replaces (Bed.replaces): only the rotation advice reads them. Memoised per bed list.
+  const rotationHistory = openBed && activeGarden ? rotationPredecessors(openBed, activeGarden.beds) : undefined;
 
   // The viewed month lives in the URL too (?at=YYYY-MM, absent = Now), next to ?bed=.
   const atParam = searchParams.get("at");
@@ -276,7 +279,7 @@ export function GardenPlanner() {
     return bedAt(openBed, from, to, ctx);
   }, [openBed, viewMonth, ctx]);
   const shownBed = view?.bed ?? openBed;
-  const timeInfo = useCellTimeInfo(openBed, view, ctx);
+  const timeInfo = useCellTimeInfo(openBed, view, ctx, rotationHistory);
 
   // --- Analysis of the shown bed --------------------------------------------
   const frostWeeks = openBed ? getFrostProtectionWeeks(openBed) : 0;
@@ -658,8 +661,11 @@ export function GardenPlanner() {
     if (!garden || !bed) return;
     // A bed with history takes it along: the confirmation says how many seasons.
     const historySeasons = historySeasonCount(bed, ctx);
+    // A bed that replaces it (Bed.replaces) loses that history for its rotation hints too.
+    const successor = historySeasons > 0 ? replacedBy(bed.id, garden.beds)[0] : undefined;
     const message = historySeasons > 0
       ? t("planner.confirmDeleteBedHistory", { name: bed.name, count: historySeasons })
+        + (successor ? ` ${t("planner.confirmDeleteBedReplaced", { name: successor.name || t("planner.bed") })}` : "")
       : t("planner.confirmDeleteBed", { name: bed.name });
     if (!(await confirm(message, { confirmLabel: t("common.delete") }))) return;
     const index = garden.beds.findIndex((b) => b.id === bedId);
@@ -1043,6 +1049,7 @@ export function GardenPlanner() {
             bed={openBed}
             cellKey={inspectKey}
             ctx={ctx}
+            history={rotationHistory}
             planMonth={viewMonth ?? today}
             onPostpone={(p) => changePlan(p, "postpone")}
             onSkip={(p) => changePlan(p, "skip")}

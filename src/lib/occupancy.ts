@@ -419,6 +419,11 @@ interface Meta {
  * by season are built once and shared by every planting checked with it.
  * Both layers are rows (design intercropping §7): every layer counts for
  * rotation, and the same-key rules know which plantings are intercrops.
+ * `history`: the beds this bed replaces (lib/bedReplaces.ts
+ * rotationPredecessors). Their plantings only join the season index, so they
+ * count for the bed-level rotation rules (same family last season in the bed,
+ * heavy after heavy feeders) and never for the per-cell rules: the keys of
+ * another grid mean other ground (design plant-counts Q9).
  */
 class BedIssueCache {
   private occ = new Map<Planting, Occupancy>();
@@ -431,7 +436,7 @@ class BedIssueCache {
   /** The intercrops layeredPlantings counts (planting objects). */
   private readonly intercrops: ReadonlySet<Planting>;
 
-  constructor(readonly bed: Bed, readonly ctx: OccupancyCtx) {
+  constructor(readonly bed: Bed, readonly ctx: OccupancyCtx, private readonly history: readonly Bed[] = []) {
     this.rows = layeredPlantings(bed).flatMap((e) => (isSkippedPlan(e.planting) ? [] : [e.planting]));
     this.rows.forEach((p, i) => this.order.set(p, i));
     this.intercrops = intercropSet(bed);
@@ -481,7 +486,8 @@ class BedIssueCache {
   inSeason(season: number, p: Planting): Planting[] {
     if (!this.seasonIndex) {
       this.seasonIndex = new Map();
-      for (const r of this.rows) {
+      const older = this.history.flatMap((b) => layeredPlantings(b).flatMap((e) => (isSkippedPlan(e.planting) ? [] : [e.planting])));
+      for (const r of older.length > 0 ? [...this.rows, ...older] : this.rows) {
         const s = this.info(r).season;
         if (s === null) continue;
         const list = this.seasonIndex.get(s);
@@ -503,11 +509,12 @@ function sharedKeys(a: Planting, b: Planting): CellKey[] {
  * same id is ignored. `layer` is the planting's layer: by default the layer
  * that stores its id (findPlanting), else the main layer; pass "intercrop" for
  * a prospective intercrop. All rules are advice: nothing here refuses a placement.
+ * `history`: the beds this bed replaces, for the rotation rules (rotationPredecessors).
  * To check many plantings of one bed use bedIssues, which shares the caches.
  */
-export function plantingIssues(bed: Bed, planting: Planting, ctx: OccupancyCtx, layer?: Layer): PlantingIssue[] {
+export function plantingIssues(bed: Bed, planting: Planting, ctx: OccupancyCtx, layer?: Layer, history?: readonly Bed[]): PlantingIssue[] {
   const own = layer ?? findPlanting(bed, planting.id)?.layer ?? "main";
-  return issuesFor(new BedIssueCache(bed, ctx), planting, own === "intercrop");
+  return issuesFor(new BedIssueCache(bed, ctx, history), planting, own === "intercrop");
 }
 
 /**
@@ -515,10 +522,11 @@ export function plantingIssues(bed: Bed, planting: Planting, ctx: OccupancyCtx, 
  * keyed by planting id, with one occupancy cache for the whole bed. Plantings without
  * issues are left out. `include` picks other plantings to check instead
  * (crop rotation also looks at this season's cleared crops); skipped plans
- * never have issues.
+ * never have issues. `history`: the beds this bed replaces, for the rotation
+ * rules (rotationPredecessors); their plantings are never checked themselves.
  */
-export function bedIssues(bed: Bed, ctx: OccupancyCtx, include: (p: Planting) => boolean = (p) => p.status !== "cleared"): Map<string, PlantingIssue[]> {
-  const cache = new BedIssueCache(bed, ctx);
+export function bedIssues(bed: Bed, ctx: OccupancyCtx, include: (p: Planting) => boolean = (p) => p.status !== "cleared", history?: readonly Bed[]): Map<string, PlantingIssue[]> {
+  const cache = new BedIssueCache(bed, ctx, history);
   const out = new Map<string, PlantingIssue[]>();
   for (const { planting: p, layer } of layeredPlantings(bed)) {
     if (!include(p)) continue;
@@ -649,7 +657,8 @@ function rotationIssues(cache: BedIssueCache, p: Planting, intercrop = false): P
   const sharing = new Set(rotating(cache.sharing(p)));
   const issues: PlantingIssue[] = [];
 
-  // Predecessors: last season's plantings in the same cells, else the whole bed's.
+  // Predecessors: last season's plantings in the same cells, else the whole bed's
+  // (with the beds it replaces, which have no cells in common with it).
   const lastSeason = rotating(cache.inSeason(year - 1, p));
   const inCells = lastSeason.filter((o) => sharing.has(o));
   const cellLevel = inCells.length > 0;

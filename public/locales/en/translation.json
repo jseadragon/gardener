@@ -497,6 +497,7 @@
     "confirmDeleteBed": "Delete “{{name}}” with all its plants?",
     "confirmDeleteBedHistory_one": "Delete “{{name}}” with all its plants? Its history from {{count}} season is deleted too.",
     "confirmDeleteBedHistory_other": "Delete “{{name}}” with all its plants? Its history from {{count}} seasons is deleted too.",
+    "confirmDeleteBedReplaced": "The rotation hints of “{{name}}” lose it too.",
     "confirmClearBed": "Clear every crop in “{{name}}”? They stay in the bed's history, and plans stay too.",
     "autoFillDescription": "Fills the free cells of “{{name}}” with suitable plants.",
     "autoFillApply": "Fill bed",
@@ -533,7 +534,8 @@
       "pair": "{{plant}} ({{season}}) after {{other}} ({{otherSeason}})",
       "single": "{{plant}} ({{season}})",
       "perennialNote": "Perennials stay where they are; the rotation applies to the other crops.",
-      "alreadyHappened": "Already happened – keep it in mind for next season."
+      "alreadyHappened": "Already happened – keep it in mind for next season.",
+      "continues": "Continues the rotation of <bed>{{name}}</bed>"
     },
     "families": {
       "solanaceae": "Nightshades",
@@ -677,7 +679,7 @@
       "free": "Free",
       "squaresHint": "Square-foot gardening: each square holds several plants of one crop.",
       "ownSize": "This bed keeps its own cell size; the Settings value no longer applies to it.",
-      "sizeLocked": "Beds with crops or history keep their cell size. A new bed starts without history and without rotation hints.",
+      "sizeLocked": "Beds with crops or history keep their cell size. A new bed starts without history of its own; its rotation hints still count what grew in the old bed.",
       "newBed": "Create a new bed with this grid",
       "newBedName": "{{name}} (new grid)",
       "newBedPlace": "Use the old bed’s place on the map",
@@ -685,7 +687,7 @@
       "oldBedRename": "Name of the old bed",
       "oldBedHint": "The old bed keeps its crops and history. Deleting it later deletes that history too.",
       "newBedTitle": "New bed with this grid",
-      "newBedText": "“{{name}}” is created empty with the new grid. Crops stay in the old bed; move growing crops by hand if you like.",
+      "newBedText": "“{{name}}” is created empty with the new grid. Crops stay in the old bed; move growing crops by hand if you like. The new bed’s rotation hints still count what grew in the old bed.",
       "newBedConfirm": "Create bed",
       "newBedCreated": "“{{name}}” created with the new grid",
       "newBedNotOnMap": "The new bed is not on the map yet: the map is at its size limit.",

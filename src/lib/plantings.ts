@@ -12,6 +12,7 @@ import { format } from "date-fns";
 import type { Bed, CellKey, CellPlanting, Garden, PlantCount, Planting, PlantingStatus, SeasonArchive } from "@/types/garden";
 import type { Plant } from "@/types/plant";
 import { cyrb53 } from "./hash";
+import { sanitizeReplaces } from "./bedReplaces";
 import { mergeSanitizedSites, sanitizeSite, sanitizeSiteRemovedAt } from "./site";
 import {
   bedCellCm, bedCellCount, bedLayout, DEFAULT_METRIC_GRID_CM, effectiveCount, GRID_LIMITS, isBedLayout, isGrownAs, overlapKeys, plantsInPlanting, sameDensity,
@@ -420,7 +421,7 @@ function sanitizePlanting(raw: unknown, gardenId: string, bed: Pick<Bed, "id" | 
   return out as unknown as Planting;
 }
 
-type GridFields = Partial<Pick<Bed, "width" | "height" | "cellSizeCm" | "layout" | "gridUpdatedAt">>;
+type GridFields = Partial<Pick<Bed, "id" | "width" | "height" | "cellSizeCm" | "layout" | "gridUpdatedAt" | "replaces">>;
 
 /**
  * A bed's size and grid fields from untrusted input (design plant-counts §9);
@@ -432,7 +433,9 @@ type GridFields = Partial<Pick<Bed, "width" | "height" | "cellSizeCm" | "layout"
  *    number: 0, as the projection already reads it); when
  *    width × height exceeds `bedCells` the height is reduced to fit (keys
  *    outside are dropped like after any resize; history keeps them);
- *  - a free bed above `freeBedCells` loses `layout`: a classic bed of the same cells.
+ *  - a free bed above `freeBedCells` loses `layout`: a classic bed of the same cells;
+ *  - `replaces` a string of at most 64 characters other than the bed's own id
+ *    (sanitizeReplaces), else deleted.
  * Never applies the free-bed byte budget, so no path deletes data for size.
  * Returns `bed` itself when nothing changes.
  */
@@ -446,6 +449,7 @@ export function sanitizeBedGrid<T extends GridFields>(bed: T): T {
   }
   if ("layout" in bed && !(isBedLayout(bed.layout) && size !== undefined)) delete edit().layout;
   if ("gridUpdatedAt" in bed && !(isIsoTimestamp(bed.gridUpdatedAt) && size !== undefined)) delete edit().gridUpdatedAt;
+  if ("replaces" in bed && sanitizeReplaces(bed.replaces, bed.id) === undefined) delete edit().replaces;
   const side = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(LIMITS.bedSide, Math.max(0, Math.floor(v))) : 0);
   for (const k of ["width", "height"] as const) {
     if (k in bed && side(bed[k]) !== bed[k]) edit()[k] = side(bed[k]);

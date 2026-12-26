@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ArrowRight, CircleCheck, Info, Pin, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Garden } from "@/types/garden";
@@ -33,7 +33,8 @@ interface Props {
  * families of last season, this season and the plans for next season, with an
  * on-track / conflict status from the rotation rules of lib/occupancy.ts.
  * Each conflict names the crops and their seasons; each bed links into the
- * planner at the next season.
+ * planner at the next season. A bed made with "Create a new bed with this
+ * grid" continues the rotation of the bed it replaces (Bed.replaces) and links to it.
  */
 export const CropRotation = memo(function CropRotation({ garden, ctx }: Props) {
   const { t } = useTranslation();
@@ -84,7 +85,7 @@ const BedRotationRow = memo(function BedRotationRow({ rotation, href, family, gr
   group: (i: number) => string;
 }) {
   const { t } = useTranslation();
-  const { bed, last, current, next, fixed, hasPerennials, status, conflicts, recommended } = rotation;
+  const { bed, last, current, next, fixed, hasPerennials, status, conflicts, recommended, continues } = rotation;
   const { tone, icon } = STATUS[status];
   const bedName = bed.name || t("planner.bed");
   const headingId = `rotation-${bed.id}`;
@@ -105,6 +106,16 @@ const BedRotationRow = memo(function BedRotationRow({ rotation, href, family, gr
           <ArrowRight size={14} aria-hidden="true" />
         </Link>
       </div>
+
+      {continues && (
+        <p className="-mt-1 mb-3 text-xs text-gray-600 dark:text-gray-400">
+          <Trans
+            i18nKey="planner.rotation.continues"
+            values={{ name: continues.name || t("planner.bed") }}
+            components={{ bed: <Link to={`/planner?bed=${encodeURIComponent(continues.id)}`} className="font-medium text-garden-700 underline-offset-2 hover:underline dark:text-garden-300" /> }}
+          />
+        </p>
+      )}
 
       <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <SeasonColumn label={t("planner.rotation.lastSeason", { year: last.season })} data={last} empty={t("planner.rotation.nothingGrew")} family={family} group={group} />

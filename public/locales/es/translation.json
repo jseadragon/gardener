@@ -517,6 +517,7 @@
     "confirmDeleteBedHistory_one": "¿Eliminar «{{name}}» con todas sus plantas? También se elimina su historial de {{count}} temporada.",
     "confirmDeleteBedHistory_many": "¿Eliminar «{{name}}» con todas sus plantas? También se elimina su historial de {{count}} temporadas.",
     "confirmDeleteBedHistory_other": "¿Eliminar «{{name}}» con todas sus plantas? También se elimina su historial de {{count}} temporadas.",
+    "confirmDeleteBedReplaced": "Los avisos de rotación de «{{name}}» también lo pierden.",
     "confirmClearBed": "¿Retirar todos los cultivos de «{{name}}»? Quedan en el historial del bancal, y los planes también se mantienen.",
     "autoFillDescription": "Rellena las casillas libres de «{{name}}» con plantas adecuadas.",
     "autoFillApply": "Rellenar bancal",
@@ -553,7 +554,8 @@
       "pair": "{{plant}} ({{season}}) después de {{other}} ({{otherSeason}})",
       "single": "{{plant}} ({{season}})",
       "perennialNote": "Los cultivos perennes se quedan en su sitio; la rotación se aplica al resto de cultivos.",
-      "alreadyHappened": "Ya ocurrió: tenlo en cuenta para la próxima temporada."
+      "alreadyHappened": "Ya ocurrió: tenlo en cuenta para la próxima temporada.",
+      "continues": "Continúa la rotación de <bed>{{name}}</bed>"
     },
     "families": {
       "solanaceae": "Solanáceas",
@@ -705,7 +707,7 @@
       "free": "Libre",
       "squaresHint": "Huerto por casillas: cada casilla lleva varias plantas de un mismo cultivo.",
       "ownSize": "Este bancal conserva su propio tamaño de casilla; el valor de Ajustes ya no se le aplica.",
-      "sizeLocked": "Los bancales con plantas o historial conservan su tamaño de casilla. Un bancal nuevo empieza sin historial y sin avisos de rotación.",
+      "sizeLocked": "Los bancales con plantas o historial conservan su tamaño de casilla. Un bancal nuevo empieza sin historial propio; sus avisos de rotación siguen teniendo en cuenta lo que creció en el bancal antiguo.",
       "newBed": "Crear un bancal nuevo con esta cuadrícula",
       "newBedName": "{{name}} (cuadrícula nueva)",
       "newBedPlace": "Usar el lugar del bancal antiguo en el mapa",
@@ -713,7 +715,7 @@
       "oldBedRename": "Nombre del bancal antiguo",
       "oldBedHint": "El bancal antiguo conserva sus plantas y su historial. Si lo eliminas más tarde, también se elimina ese historial.",
       "newBedTitle": "Bancal nuevo con esta cuadrícula",
-      "newBedText": "«{{name}}» se crea vacío con la cuadrícula nueva. Las plantas se quedan en el bancal antiguo; si quieres, traslada a mano los cultivos en marcha.",
+      "newBedText": "«{{name}}» se crea vacío con la cuadrícula nueva. Las plantas se quedan en el bancal antiguo; si quieres, traslada a mano los cultivos en marcha. Los avisos de rotación del bancal nuevo siguen teniendo en cuenta lo que creció en el antiguo.",
       "newBedConfirm": "Crear bancal",
       "newBedCreated": "«{{name}}» creado con la cuadrícula nueva",
       "newBedNotOnMap": "El bancal nuevo aún no está en el mapa: el mapa ha llegado a su límite de tamaño.",

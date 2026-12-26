@@ -18,14 +18,15 @@ const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
  * The time-axis look of every cell (BedGrid's timeInfo), with translated,
  * formatted texts for the aria-labels: in a month view status, dates, the
  * first warning and handovers; in the Now view only ghosts of plans due
- * within GHOST_DAYS on empty cells.
+ * within GHOST_DAYS on empty cells. `history`: the beds the open bed replaces
+ * (rotationPredecessors), for the rotation warnings.
  */
-export function useCellTimeInfo(openBed: Bed | null, view: ReturnType<typeof bedAt> | null, ctx: OccupancyCtx): Map<string, CellTimeInfo> {
+export function useCellTimeInfo(openBed: Bed | null, view: ReturnType<typeof bedAt> | null, ctx: OccupancyCtx, history?: readonly Bed[]): Map<string, CellTimeInfo> {
   const { t } = useTranslation();
   const { formatDate } = useFormat();
   const getPlantName = usePlantName();
   const issueText = useIssueText();
-  const issuesByPlanting = useMemo(() => (openBed && view ? bedIssues(openBed, ctx) : null), [openBed, view, ctx]);
+  const issuesByPlanting = useMemo(() => (openBed && view ? bedIssues(openBed, ctx, undefined, history) : null), [openBed, view, ctx, history]);
 
   /** Short, lower-case cell texts for the aria-label: "overlaps radish by 6 days". */
   const cellIssueText = useCallback((issue: PlantingIssue) => {
