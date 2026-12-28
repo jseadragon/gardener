@@ -328,9 +328,9 @@ describe("hostile values", () => {
     expect(carrots).toHaveLength(1);
     expect(carrots[0].cells).toHaveLength(4);
     expect(x.plantings.find((p) => p.plantId === "lettuce")?.count).toBeUndefined();
-    // A classic bed: neither the trellis nor the flag.
+    // A grid bed keeps a valid trellis edge and ignores the footprint flag.
     expect(y.layout).toBeUndefined();
-    expect(y.trellis).toBeUndefined();
+    expect(y.trellis?.edge).toBe("top");
     expect(y.plantings.some((p) => p.onePlant)).toBe(false);
   });
 });

@@ -16,6 +16,7 @@ import { plantSymbolDefs } from "@/components/ui/PlantIcon";
 import { plantSymbolId } from "@/components/site/SiteBedContents";
 import { familyColors, familyOf } from "@/data/plantFamilies";
 import type { GridMode } from "./BedGrid";
+import { TrellisMark } from "./SquareBedMarks";
 
 /** What an edit of the canvas asks the planner for, and what it got. */
 export type FreeEditResult = { ok: true } | { ok: false; refusal: FreeEditRefusal };
@@ -563,7 +564,7 @@ export const FreeBedCanvas = memo(function FreeBedCanvas({
       className={zoom > 1 ? "w-full overflow-auto overscroll-contain" : "w-full"}
       style={zoom > 1 ? { maxHeight } : undefined}
     >
-      <div ref={setNodeRef} className="mx-auto" style={{ width: W * scale, height: H * scale }}>
+      <div ref={setNodeRef} className="relative mx-auto" style={{ width: W * scale, height: H * scale }}>
         <svg
           ref={svgRef}
           role="group"
@@ -930,6 +931,7 @@ export const FreeBedCanvas = memo(function FreeBedCanvas({
           )}
           <rect width={W} height={H} fill="none" strokeWidth={2} {...stroke} pointerEvents="none" className="stroke-earth-500 dark:stroke-earth-300/70" />
         </svg>
+        {bed.trellis?.edge && <TrellisMark edge={bed.trellis.edge} />}
       </div>
       {onEdit && <p id={`${prefix}keys`} hidden>{t("planner.free.keysHint")}</p>}
       {/* Moves, resizes and refusals, read out politely (design §7.4); a new node per message, so a repeat is read too. */}

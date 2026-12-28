@@ -342,7 +342,7 @@ export const EditableBedGrid = memo(function EditableBedGrid({ bed, plantMap, ge
   }, [squares, bed, plantMap, gridCellSizeCm]);
 
   const footprints = useMemo(() => squareFootprintMarks(bed), [bed]);
-  const trellis = squares ? bed.trellis?.edge : undefined;
+  const trellis = bed.trellis?.edge;
   const cells = [];
   for (let y = 0; y < bed.height; y++) {
     for (let x = 0; x < bed.width; x++) {

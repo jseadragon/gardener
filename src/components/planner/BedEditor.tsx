@@ -197,7 +197,7 @@ export const BedEditor = memo(function BedEditor(props: Props) {
   // Free beds (design plant-counts §7.3): the canvas (with its editor) instead of BedGrid. Paths, auto-fill and guilds stay
   // off: all three paint single cells, which at 10 cm makes no planting a gardener would draw.
   const free = bedLayout(bed) === "free";
-  const trellis = bedLayout(bed) === "squares" ? bed.trellis?.edge : undefined;
+  const trellis = bed.trellis?.edge;
   const getPlantName = usePlantName();
   const placingName = placingPlant ? t(planView ? "planner.plan.planning" : "planner.placing", { plant: getPlantName(placingPlant.id) }) : "";
   const placingHint = planView

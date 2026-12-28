@@ -127,7 +127,7 @@ function bedToTemplate(b: Bed, plants: ReadonlyMap<string, Plant>): SharedGarden
       return group.onePlant ? [c.cellX, c.cellY, c.plantId, group.density, group.id, 1] : [c.cellX, c.cellY, c.plantId, group.density, group.id];
     });
   }
-  if (layout === "squares" && b.trellis?.edge) shared.te = b.trellis.edge;
+  if (b.trellis?.edge) shared.te = b.trellis.edge;
   if (b.cellSizeCm !== undefined) shared.cs = b.cellSizeCm;
   if (layout !== "grid") shared.l = layout;
   // Free beds share their intercrops as rectangles (`ir`, above).
@@ -427,7 +427,7 @@ export function importTemplateToStore(
     if (cellSizeCm !== undefined) fields.cellSizeCm = cellSizeCm;
     // A free bed comes with rectangles (`r`); one with cell rows only (not written by any build) stays a classic bed.
     if (cellSizeCm !== undefined && (bed.l === "squares" || (bed.l === "free" && Array.isArray(bed.r)))) fields.layout = bed.l;
-    if (fields.layout === "squares" && isTrellisEdge(bed.te)) fields.trellis = { edge: bed.te, updatedAt: new Date().toISOString() };
+    if (isTrellisEdge(bed.te)) fields.trellis = { edge: bed.te, updatedAt: new Date().toISOString() };
     addBed(gardenId, fields);
     const currentGarden = getState().gardens.find((g) => g.id === gardenId);
     const newBed = currentGarden?.beds[currentGarden.beds.length - 1];

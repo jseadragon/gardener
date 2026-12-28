@@ -53,13 +53,38 @@ for (const phone of [false, true]) {
   test.describe(phone ? "phone" : "desktop", () => {
     if (phone) test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
+    test("keeps the trellis when a grid bed switches to free", async ({ page }) => {
+      await seed(page);
+      await page.goto("/#/planner");
+      await page.getByRole("button", { name: /Add bed/i }).first().click();
+      const dialog = page.getByRole("dialog");
+      const squareFoot = dialog.getByRole("checkbox", { name: "Square-foot planting" });
+      await expect(dialog.getByRole("radio", { name: "Grid" })).toBeChecked();
+      await expect(squareFoot).not.toBeChecked();
+      await dialog.getByLabel("Name").fill("Trellis bed");
+      await dialog.getByLabel("Trellis edge").selectOption("left");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      const marker = page.getByRole("img", { name: "Trellis · Left edge" });
+      await expect(marker).toBeVisible();
+
+      await page.getByRole("button", { name: "Actions for Trellis bed" }).click();
+      await page.getByRole("menuitem", { name: "Edit bed" }).click();
+      await dialog.getByRole("radio", { name: "Free" }).click();
+      await expect(squareFoot).toBeHidden();
+      await expect(dialog.getByLabel("Trellis edge")).toHaveValue("left");
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.locator("[data-free-bed]").getByRole("img", { name: "Trellis · Left edge" })).toBeVisible();
+      await page.reload();
+      await expect(marker).toBeVisible();
+    });
+
     test("places a tomato in two squares or one and keeps the trellis edge", async ({ page }) => {
       await seed(page);
       await page.goto("/#/planner");
       await page.getByRole("button", { name: /Add bed/i }).first().click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("Name").fill("Tomato bed");
-      await dialog.getByRole("radio", { name: "Squares" }).click();
+      await dialog.getByRole("checkbox", { name: "Square-foot planting" }).check();
       await dialog.getByLabel("Trellis edge").selectOption("top");
       await dialog.getByRole("button", { name: /^Save$/ }).click();
       await expect(page.getByRole("img", { name: "Trellis · Top edge" })).toBeVisible();
@@ -112,7 +137,7 @@ for (const phone of [false, true]) {
       await page.getByRole("button", { name: /Add bed/i }).first().click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("Name").fill("Square bed");
-      await dialog.getByRole("radio", { name: "Squares" }).click();
+      await dialog.getByRole("checkbox", { name: "Square-foot planting" }).check();
       // Metric default: 30 cm squares, although the global grid is 25 cm.
       const squareSize = dialog.getByLabel("Square size (cm)");
       await expect(squareSize).toBeHidden();

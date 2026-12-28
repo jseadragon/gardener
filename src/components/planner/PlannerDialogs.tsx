@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChoiceTiles } from "@/components/ui/ChoiceTiles";
 import { Trans, useTranslation } from "react-i18next";
 import {
-  ArrowLeftRight, ArrowUpDown, ChartColumn, ChevronDown, Flame, Grid2x2, Grid3x3, LayoutGrid, Network, Scale, Sprout, SquareDashed, Trash2, Wheat, Zap, type LucideIcon,
+  ArrowLeftRight, ArrowUpDown, ChartColumn, ChevronDown, Flame, Grid2x2, Grid3x3, Network, Scale, Sprout, SquareDashed, Trash2, Wheat, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Bed, EnvironmentType, GrownAs } from "@/types/garden";
 import { STRATEGY_DETAILS, DIRECTION_DETAILS, type PlantingDirection, type PlantingStrategy } from "@/lib/bedRecommendation";
@@ -31,7 +31,11 @@ const ALL_ENVIRONMENTS: EnvironmentType[] = [
   "polytunnel", "container", "windowsill", "vertical",
 ];
 
-const LAYOUT_ICONS: Record<GrownAs, LucideIcon> = { grid: Grid3x3, squares: LayoutGrid, free: SquareDashed };
+type LayoutChoice = Exclude<GrownAs, "squares">;
+const LAYOUT_OPTIONS: { value: LayoutChoice; icon: LucideIcon }[] = [
+  { value: "grid", icon: Grid3x3 },
+  { value: "free", icon: SquareDashed },
+];
 
 interface BedDialogProps {
   open: boolean;
@@ -119,7 +123,6 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
     ? { min: formatLength(FREE_GRID.min), max: formatLength(FREE_GRID.max) }
     : { min: formatLength(GRID_LIMITS.cellSizeMin), max: formatLength(GRID_LIMITS.cellSizeMax) };
   const sizeError = cellCm === undefined || freeRangeBad ? t("planner.cellSizeRange", sizeRange) : undefined;
-  const layoutOptions: GrownAs[] = ["grid", "squares", "free"];
   const freeMessage = freeRefusal === "tooLarge"
     ? t("planner.free.tooLarge", { size: formatArea(largestFreeBedM2(cm)), cells: formatNumber(GRID_LIMITS.freeBedCells) })
     : freeRefusal === "budget" ? t("planner.free.budget") : null;
@@ -201,11 +204,21 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
           <SegmentedControl
             fullWidth
             label={t("planner.layout.label")}
-            value={draft.layout}
-            onChange={changeLayout}
-            options={layoutOptions.map((l) => ({ value: l, label: t(`planner.layout.${l}`), icon: LAYOUT_ICONS[l] }))}
+            value={free ? "free" : "grid"}
+            onChange={(layout) => {
+              if (layout === "free") changeLayout("free");
+              else if (free) changeLayout("grid");
+            }}
+            options={LAYOUT_OPTIONS.map(({ value, icon }) => ({ value, icon, label: t(`planner.layout.${value}`) }))}
           />
-          {squares && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{t("planner.layout.squaresHint")}</p>}
+          {!free && (
+            <Checkbox
+              label={t("planner.layout.squareFootPlanting")}
+              description={t(squares ? "planner.layout.squaresHint" : "planner.layout.gridHint")}
+              checked={squares}
+              onChange={(e) => changeLayout(e.currentTarget.checked ? "squares" : "grid")}
+            />
+          )}
           {free && <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{t("planner.layout.freeHint")}</p>}
         </div>
         {squares ? (
@@ -222,18 +235,16 @@ export function BedDialog({ open, bed, gridCellSizeCm, placedOnMap = false, onCl
             {sizeHint && <p className="mt-1 text-xs text-gray-500 peer-open:hidden dark:text-gray-400">{sizeHint}</p>}
           </div>
         ) : showSize && sizeInput}
-        {squares && (
-          <Select
-            label={t("planner.trellis.label")}
-            value={draft.trellis?.edge ?? ""}
-            onChange={(e) => {
-              const value = e.currentTarget.value;
-              patch({ trellis: { edge: isTrellisEdge(value) ? value : null, updatedAt: new Date().toISOString() } });
-            }}
-            placeholder={t("planner.trellis.none")}
-            options={TRELLIS_EDGES.map((edge) => ({ value: edge, label: t(`planner.trellis.${edge}`) }))}
-          />
-        )}
+        <Select
+          label={t("planner.trellis.label")}
+          value={draft.trellis?.edge ?? ""}
+          onChange={(e) => {
+            const value = e.currentTarget.value;
+            patch({ trellis: { edge: isTrellisEdge(value) ? value : null, updatedAt: new Date().toISOString() } });
+          }}
+          placeholder={t("planner.trellis.none")}
+          options={TRELLIS_EDGES.map((edge) => ({ value: edge, label: t(`planner.trellis.${edge}`) }))}
+        />
         {/* Text fields with a decimal keypad: a native number field shows spin arrows and the browser's separator ("1.8"), not the app's ("1,8"). Metres, or feet in imperial. */}
         <div className="grid grid-cols-2 items-end gap-4">
           <UnitInput label={t("planner.width")} unit="m" value={draft.widthM} onValueChange={(v) => patch({ widthM: v ?? NaN })} />

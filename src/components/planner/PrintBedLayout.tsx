@@ -103,7 +103,7 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
             for (const cell of bed.cells) bedPlantIds.add(cell.plantId);
             const free = bedLayout(bed) === "free";
             const footprints = squareFootprintMarks(bed);
-            const trellis = bedLayout(bed) === "squares" ? bed.trellis?.edge : undefined;
+            const trellis = bed.trellis?.edge;
             const shownIntercrops = free ? intercropsOf?.(bed) : undefined;
             // Free beds draw their intercrops (design intercropping §8.2): their crops get a legend line of their own.
             const icPlantIds = new Set(free ? freeIntercrops(bed, shownIntercrops).map((g) => g.plantId) : []);
@@ -125,15 +125,18 @@ export function PrintBedLayout({ garden, month = null, plants, gridCellSizeCm, g
 
                 {/* Free beds to scale, one shape per planting; the others as their grid */}
                 {free ? (
-                  <FreeBedPicture
-                    bed={bed}
-                    intercrops={shownIntercrops}
-                    cellCm={cellCm}
-                    scale={Math.min(PRINT_WIDTH / widthCm, PRINT_HEIGHT / heightCm, PRINT_SCALE)}
-                    plantMap={plantMap}
-                    namesOf={(g) => [cropLabel(getPlantName(g.plantId), g.variety), getPlantName(g.plantId)]}
-                    className="max-w-full"
-                  />
+                  <div className="relative inline-block max-w-full">
+                    <FreeBedPicture
+                      bed={bed}
+                      intercrops={shownIntercrops}
+                      cellCm={cellCm}
+                      scale={Math.min(PRINT_WIDTH / widthCm, PRINT_HEIGHT / heightCm, PRINT_SCALE)}
+                      plantMap={plantMap}
+                      namesOf={(g) => [cropLabel(getPlantName(g.plantId), g.variety), getPlantName(g.plantId)]}
+                      className="max-w-full"
+                    />
+                    {trellis && <TrellisMark edge={trellis} />}
+                  </div>
                 ) : (
                   <div
                     className="relative inline-block border border-gray-400 print:border-black"

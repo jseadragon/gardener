@@ -206,7 +206,7 @@ describe("BedDialog: layout and square size", () => {
     const { dialog, onSave } = open();
     expect(dialog.getByRole("radio", { name: "Grid" })).toBeChecked();
     expect(dialog.queryByLabelText(/size \(cm\)/)).toBeNull();
-    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Square-foot planting" }));
     const disclosure = customize(dialog);
     expect(disclosure.closest("details")).not.toHaveAttribute("open");
     expect(dialog.getByText(/4 × 8 squares \(30\scm each\)/)).toBeInTheDocument();
@@ -228,7 +228,7 @@ describe("BedDialog: layout and square size", () => {
     seed([]);
     useStore.setState({ unitSystem: "imperial" });
     const { dialog, onSave } = open();
-    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Square-foot planting" }));
     const disclosure = customize(dialog);
     expect(disclosure.closest("details")).not.toHaveAttribute("open");
     expect(dialog.getByText(/4 × 8 squares \(12\sin each\)/)).toBeInTheDocument();
@@ -244,7 +244,7 @@ describe("BedDialog: layout and square size", () => {
     useStore.setState({ unitSystem: "imperial" });
     const { dialog, onSave } = open();
     await userEvent.type(dialog.getByLabelText("Name"), "SFG");
-    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Square-foot planting" }));
     await userEvent.click(customize(dialog));
     await userEvent.clear(dialog.getByLabelText("Square size (in)"));
     await userEvent.type(dialog.getByLabelText("Square size (in)"), "18");
@@ -256,7 +256,7 @@ describe("BedDialog: layout and square size", () => {
     seed([]);
     const { dialog } = open();
     await userEvent.type(dialog.getByLabelText("Name"), "SFG");
-    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Square-foot planting" }));
     const disclosure = customize(dialog);
     await userEvent.click(disclosure);
     await userEvent.clear(dialog.getByLabelText("Square size (cm)"));
@@ -285,8 +285,8 @@ describe("BedDialog: layout and square size", () => {
     expect(details().nextElementSibling).toHaveTextContent(/Beds with crops or history keep their cell size/);
     // Also after the field remounts closed (layout round trip).
     await userEvent.click(customize(dialog));
-    await userEvent.click(dialog.getByRole("radio", { name: "Grid" }));
-    await userEvent.click(dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Square-foot planting" }));
+    await userEvent.click(dialog.getByRole("checkbox", { name: "Square-foot planting" }));
     expect(details()).not.toHaveAttribute("open");
     expect(details().nextElementSibling).toHaveTextContent(/Beds with crops or history keep their cell size/);
     const place = dialog.getByRole("checkbox", { name: "Use the old bed’s place on the map" });
@@ -327,7 +327,7 @@ describe("BedDialog: layout and square size", () => {
     const classic = withPlantings({ id: "b2", name: "Classic", x: 0, y: 0, width: 4, height: 8, environmentType: "outdoor_bed", cells: [], plantings: [] }, [growing("c", ["0-0"])]);
     seed([classic]);
     const first = open({ bed: classic });
-    await userEvent.click(first.dialog.getByRole("radio", { name: "Squares" }));
+    await userEvent.click(first.dialog.getByRole("checkbox", { name: "Square-foot planting" }));
     // The bed keeps its 30 cm: the size field shows it and Save stays.
     await userEvent.click(customize(first.dialog));
     expect(first.dialog.getByLabelText("Square size (cm)")).toHaveValue("30");
